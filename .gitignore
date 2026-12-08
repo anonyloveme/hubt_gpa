@@ -14,3 +14,6 @@ fixtures/*.html
 report.pdf
 m-*.png
 *.zip
+_upd/
+_new/
+_incoming/
