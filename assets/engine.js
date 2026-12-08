@@ -405,12 +405,22 @@
 
     /* Hạ hạng tốt nghiệp (tính cả HP đang F và HP từng có lần thi F trước đó) */
     let autoRetakeCredits = 0;
+    const retakeBreakdown = [];
     sum.attempts.forEach((rec, code) => {
       const c = byCode.get(code);
       if (!c) return;
       const hadF = rec.all.some((att) => String(att.letter || "").toUpperCase() === "F");
-      if (hadF) autoRetakeCredits += c.credits;
+      if (hadF) {
+        autoRetakeCredits += c.credits;
+        retakeBreakdown.push({
+          code: c.code,
+          name: c.name,
+          credits: c.credits,
+          passedNow: rec.best && String(rec.best.letter || "").toUpperCase() !== "F",
+        });
+      }
     });
+    retakeBreakdown.sort((x, y) => y.credits - x.credits || x.code.localeCompare(y.code));
     const retakeCredits = settings.retakeCredits === null || settings.retakeCredits === undefined
       ? autoRetakeCredits
       : Number(settings.retakeCredits) || 0;
@@ -476,6 +486,7 @@
       forecast: fc,
       retakeCredits,
       retakeLimit,
+      retakeBreakdown,
       demoteByRetake,
       demoteByDiscipline,
       demote,
@@ -552,6 +563,14 @@
       (x.priority - y.priority) || (y.course.credits - x.course.credits) || x.course.name.localeCompare(y.course.name, "vi")
     );
 
+    const termOf = (code) => Number(assignments[code]) || 0;
+    const familyOf = (name) => {
+      const m = /^(.*?)[\s\-–—:.]*(\d{1,2})$/.exec(String(name || "").trim());
+      if (!m) return null;
+      const base = m[1].toLowerCase().replace(/\s+/g, " ").trim();
+      return base.length >= 4 ? { base: base, n: Number(m[2]) } : null;
+    };
+
     if (input.autoFill) {
       // Xếp nhóm Tốt nghiệp ở kỳ cuối; các môn còn lại chia đều tín chỉ vào các kỳ 1..numTerms (hoặc 1..numTerms-1 nếu có >1 kỳ)
       const regularItems = items.filter((it) => it.kind !== "Tốt nghiệp");
@@ -573,6 +592,24 @@
       });
       gradItems.forEach((it) => {
         assignments[it.course.code] = numTerms;
+      });
+
+      /* Sửa thứ tự trong cùng nhóm môn đánh số: "… 1" phải ở kỳ ≤ "… 2" */
+      const famAuto = new Map();
+      regularItems.forEach((it) => {
+        const f = familyOf(it.course.name);
+        if (!f) return;
+        if (!famAuto.has(f.base)) famAuto.set(f.base, []);
+        famAuto.get(f.base).push({ it: it, n: f.n });
+      });
+      famAuto.forEach((list) => {
+        if (list.length < 2) return;
+        list.sort((x, y) => x.n - y.n);
+        // giữ nguyên tập kỳ của nhóm, nhưng gán lại theo thứ tự số tăng dần
+        const buckets = list.map((x) => Number(assignments[x.it.course.code]) || 0).sort((a, b) => a - b);
+        list.forEach((x, i) => {
+          if (buckets[i]) assignments[x.it.course.code] = buckets[i];
+        });
       });
     }
 
@@ -608,15 +645,103 @@
       return !t || t < 1 || t > numTerms;
     });
 
+    /* ---------- Kiểm tra thứ tự & tải tín chỉ ----------
+       CTĐT của trường không ghi học phần tiên quyết, nên app kiểm tra 2 tín hiệu gián tiếp:
+       (a) nhóm môn đánh số ở cuối tên ("Nha chu 1" -> "Nha chu 2"): số nhỏ phải học trước; )
+       (b) kỳ trong CTĐT: môn kỳ sớm không nên xếp sau môn kỳ muộn.
+       Ngoài ra cảnh báo kỳ quá nặng tín chỉ và kỳ bỏ trống. */
+    const warnings = [];
+    const TERM_MAX_TC = 25;
+
+    const fams = new Map();
+    const isCore = (it) => it.kind === "Bắt buộc" || it.kind === "Nợ điểm F" || it.kind === "ĐKTN (GDTC/QP)";
+    items.forEach((it) => {
+      if (!isCore(it) || it.status !== "empty") return;   // môn đã học (đang F) thì thứ tự không còn quan trọng
+      const f = familyOf(it.course.name);
+      if (!f) return;
+      if (!fams.has(f.base)) fams.set(f.base, []);
+      fams.get(f.base).push({ it: it, n: f.n });
+    });
+    fams.forEach((list) => {
+      if (list.length < 2 || !items.some((it) => termOf(it.course.code) > 0)) return;
+      list.sort((x, y) => x.n - y.n);
+      for (let i = 1; i < list.length; i++) {
+        const prev = list[i - 1], cur = list[i];
+        const tp = termOf(prev.it.course.code), tc = termOf(cur.it.course.code);
+        if (tp && tc && tc < tp) {
+          warnings.push({
+            kind: "order",
+            message: "«" + cur.it.course.name + "» đang ở kỳ " + tc + " nhưng «" + prev.it.course.name +
+              "» (phải học trước) ở kỳ " + tp + " — cùng nhóm môn đánh số, nên đảo lại.",
+          });
+        }
+      }
+    });
+
+    /* GDTC / GDQP-AN được cố ý xếp sớm nên không tính vào kiểm tra đảo thứ tự */
+    const isOrdered = (it) => (it.kind === "Bắt buộc" || it.kind === "Nợ điểm F") && it.status === "empty";
+    const withTerm = items
+      .filter((it) => isOrdered(it) && it.course.term > 0 && termOf(it.course.code))
+      .sort((x, y) => x.course.term - y.course.term || termOf(x.course.code) - termOf(y.course.code));
+    const inversions = [];
+    for (let i = 0; i < withTerm.length; i++) {
+      for (let j = i + 1; j < withTerm.length; j++) {
+        const early = withTerm[i], late = withTerm[j];
+        if (early.course.term < late.course.term && termOf(early.course.code) > termOf(late.course.code)) {
+          inversions.push({ early: early, late: late });
+        }
+      }
+    }
+    inversions.slice(0, 2).forEach((p) => {
+      warnings.push({
+        kind: "order",
+        message: "«" + p.late.course.name + "» (kỳ " + p.late.course.term + " trong CTĐT) đang xếp trước «" +
+          p.early.course.name + "» (kỳ " + p.early.course.term + ") — kiểm tra lại thứ tự môn nền.",
+      });
+    });
+    if (inversions.length > 2) {
+      warnings.push({ kind: "order", message: "Còn " + (inversions.length - 2) + " cặp học phần khác bị đảo thứ tự so với kỳ trong CTĐT." });
+    }
+
+    const anyAssigned = items.some((it) => termOf(it.course.code) > 0);
+    if (items.length && !anyAssigned) {
+      warnings.push({
+        kind: "unassigned",
+        message: "Chưa xếp kỳ cho học phần nào — bấm «Tự động chia đều theo kỳ» để app chia hộ, hoặc chọn kỳ cho từng môn.",
+      });
+    }
+    (anyAssigned ? terms : []).forEach((t) => {
+      if (t.creditsAll > TERM_MAX_TC) {
+        warnings.push({
+          kind: "load",
+          message: "Kỳ " + t.term + " có " + t.creditsAll + " TC (> " + TERM_MAX_TC +
+            " TC) — thường không khả thi, nên tăng số kỳ dự kiến hoặc san bớt môn.",
+        });
+      }
+    });
+    if (items.length && anyAssigned) {
+      terms.forEach((t) => {
+        if (!t.count) warnings.push({ kind: "empty", message: "Kỳ " + t.term + " chưa có học phần nào." });
+      });
+    }
+    if (unassigned.length && anyAssigned) {
+      warnings.push({
+        kind: "unassigned",
+        message: unassigned.length + " học phần chưa được xếp kỳ (bấm «Tự động chia đều» hoặc chọn kỳ cho từng môn).",
+      });
+    }
+
     return {
       numTerms,
       targetG10,
       targetG4,
       targetLetter: targetBand.letter,
+      termMaxCredits: TERM_MAX_TC,
       items,
       terms,
       unassigned,
       assignments,
+      warnings,
     };
   }
 

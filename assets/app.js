@@ -23,7 +23,7 @@
       planTerms: {},              // mã HP -> số thứ tự kỳ dự kiến (1..N)
       settings: Object.assign({}, E.DEFAULTS, { pickedElectives: [] }),
       school: null,               // các chỉ số đọc được từ trang điểm của trường
-      ui: { tab: "grades", filter: "all", search: "", planNumTerms: 4, planTargetG10: 7 },
+      ui: { tab: "grades", filter: "all", search: "", planNumTerms: 0, planTargetG10: 7 },
     };
   }
   let state = loadState();
@@ -342,6 +342,15 @@
       : '<div class="note ok">Không thuộc trường hợp hạ hạng: số TC thi lại/học lại ' + a.retakeCredits +
         " TC ≤ 5% tổng chương trình (" + fmt(a.retakeLimit, 2) + " TC) và không bị kỷ luật từ cảnh cáo trở lên.</div>";
 
+    /* Chi tiết tín chỉ học lại: nêu rõ môn nào đang được tính (kể cả môn đã qua sau khi học lại) */
+    const retakeNote = (a.retakeBreakdown && a.retakeBreakdown.length)
+      ? '<div class="note" style="margin-top:8px">Tín chỉ học lại đang tính: <b>' + fmt(a.retakeCredits, 0) + " / " +
+        fmt(a.retakeLimit, 2) + " TC</b> (ngưỡng 5% của " + a.totalCredits + " TC) — " +
+        a.retakeBreakdown.map((r) => esc(r.name) + " (" + r.credits + " TC" +
+          (r.passedNow ? ", đã qua sau khi học lại" : ", đang F") + ")").join("; ") +
+        ". Một học phần vẫn được tính dù đã học lại và qua.</div>"
+      : "";
+
     const html =
       '<div class="panel"><div class="panelHead"><h2>Kết luận xét tốt nghiệp</h2>' +
         '<button class="btn sm noPrint" data-print="1">In / Lưu PDF</button></div>' +
@@ -428,6 +437,7 @@
       '<div class="panel"><div class="panelHead"><h2>Hạng tốt nghiệp &amp; dự báo</h2>' +
         '<span class="hint">' + a.forecast.remainingCredits + " TC còn lại được tính vào TBC</span></div>" +
         demoteHtml +
+        retakeNote +
         (a.rows.filter((r) => r.status === "passed" && E.canImprove(r.letter, !!a.settings.includeCplusImprove)).length
           ? '<div class="note" style="margin-top:10px">Có <b>' +
             a.rows.filter((r) => r.status === "passed" && E.canImprove(r.letter, !!a.settings.includeCplusImprove)).length +
@@ -512,10 +522,19 @@
   }
 
   /* ---------------- Tab kế hoạch học tập theo kỳ dự kiến ---------------- */
+  /** Số kỳ gợi ý: ~22 TC/kỳ (tải thực tế của HUBT), kẹp 1..10 */
+  function suggestPlanTerms(a) {
+    const tc = Number(a && a.creditsToGo) || 0;
+    return Math.max(1, Math.min(10, Math.ceil(tc / 22) || 1));
+  }
+
   function renderPlan(a) {
     const pane = $("#planPane");
     if (!pane) return;
-    const numTerms = Math.max(1, Math.min(10, Number(state.ui.planNumTerms) || 4));
+    /* 0 = tự gợi ý số kỳ theo khối lượng còn lại (~22 TC/kỳ, thực tế của HUBT) */
+    const remainingTc = Number(a.creditsToGo) || 0;
+    const suggestedTerms = suggestPlanTerms(a);
+    const numTerms = Math.max(1, Math.min(10, Number(state.ui.planNumTerms) || suggestedTerms));
     const targetG10 = isFinite(Number(state.ui.planTargetG10)) ? Number(state.ui.planTargetG10) : 7;
 
     const p = E.planSemesters({
@@ -579,6 +598,17 @@
         "</div>";
     }).join("");
 
+    /* Hộp cảnh báo: thứ tự môn (nhóm đánh số / kỳ CTĐT), tải tín chỉ, kỳ trống, môn chưa xếp */
+    const wlist = p.warnings || [];
+    const planWarnHtml = wlist.length
+      ? '<div class="note warn" style="margin-bottom:12px"><b>' + wlist.length + " lưu ý về kế hoạch:</b><ul style=\"margin:6px 0 0 18px;padding:0\">" +
+        wlist.map((w) => "<li>" + esc(w.message) + "</li>").join("") + "</ul></div>"
+      : '<div class="note ok" style="margin-bottom:12px">Không thấy vấn đề về thứ tự môn hay tải tín chỉ từng kỳ.</div>';
+    const planNote =
+      '<div class="note" style="margin-bottom:0">CTĐT của trường không ghi học phần tiên quyết, nên app chỉ kiểm tra ' +
+      "thứ tự theo nhóm môn đánh số (… 1, 2, 3) và theo kỳ trong CTĐT; ngưỡng tải mỗi kỳ là " + p.termMaxCredits +
+      " TC. Bạn nên đối chiếu lại với thời khoá biểu / cố vấn học tập.</div>";
+
     const html =
       '<div class="panel"><div class="panelHead"><h2>Kế hoạch học tập theo kỳ dự kiến</h2>' +
         '<span class="hint">' + p.items.length + " học phần còn lại · Tổng " +
@@ -588,10 +618,13 @@
         '<label style="font-size:13px">Điểm mục tiêu (hệ 10) <input type="number" id="planTargetG10" min="0" max="10" step="0.1" style="width:82px" value="' + targetG10 + '" /></label>' +
         '<button class="btn primary sm" id="btnPlanAuto">Tự động chia đều theo kỳ</button>' +
         '<button class="btn sm" id="btnPlanClear">Xóa phân kỳ</button>' +
-        '<span class="hint">Ưu tiên môn nợ F &amp; môn kỳ thấp vào các kỳ đầu; Thực tập / Tốt nghiệp xếp vào kỳ cuối (' + p.targetLetter + " = " + fmt(p.targetG4, 1) + ").</span>" +
+        '<span class="hint">Ưu tiên môn nợ F &amp; môn kỳ thấp vào các kỳ đầu; Thực tập / Tốt nghiệp xếp vào kỳ cuối (' + p.targetLetter + " = " + fmt(p.targetG4, 1) + "). Gợi ý ~22 TC/kỳ ⇒ " + suggestedTerms + " kỳ.</span>" +
         "</div>" +
+        planWarnHtml +
         '<div class="cards" style="margin-bottom:0">' + termCards + "</div>" +
         "</div>" +
+
+      '<div class="panel">' + planNote + "</div>" +
 
       '<div class="panel"><div class="panelHead"><h2>Phân bổ chi tiết từng học phần còn lại</h2>' +
         '<span class="hint">Chưa xếp kỳ: ' + p.unassigned.length + " học phần</span></div>" +
@@ -969,6 +1002,11 @@
         (a.demoteByRetake ? "tín chỉ thi lại/học lại (" + a.retakeCredits + " TC) vượt 5% (" + fmt(a.retakeLimit, 2) + " TC). " : "") +
         (a.demoteByDiscipline ? "Đã bị kỷ luật từ cảnh cáo trở lên." : "") + "</div>"
       : "";
+    const retakeNote = (a.retakeBreakdown && a.retakeBreakdown.length)
+      ? '<div class="note">Tín chỉ học lại đang tính: <b>' + a.retakeCredits + " / " + fmt(a.retakeLimit, 2) +
+        " TC</b> (ngưỡng 5%) — " + a.retakeBreakdown.map((r) => esc(r.name) + " (" + r.credits + " TC" +
+        (r.passedNow ? ", đã qua sau khi học lại" : ", đang F") + ")").join("; ") + ".</div>"
+      : "";
 
     return '<!doctype html><html lang="vi"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -1005,6 +1043,7 @@
       "</b> (nếu " + a.forecast.remainingCredits + " TC còn lại đều đạt A). " +
       "Điểm cao nhất trong các lần học được dùng tính TBC tích lũy.</div>" +
       demote +
+      retakeNote +
       transcriptTable +
 
       '<div class="foot"><span>Công cụ tham khảo — không thay thế kết quả chính thức của Phòng Quản lý Đào tạo.</span>' +
@@ -1406,7 +1445,8 @@
           return;
         }
         if (e.target.id === "planNumTerms") {
-          state.ui.planNumTerms = Math.max(1, Math.min(10, Number(e.target.value) || 4));
+          const fallback = suggestPlanTerms(runAudit());
+          state.ui.planNumTerms = Math.max(1, Math.min(10, Number(e.target.value) || fallback));
           save();
           renderPlan(runAudit());
         } else if (e.target.id === "planTargetG10") {
@@ -1420,10 +1460,11 @@
         const b = e.target.closest("button");
         if (!b) return;
         if (b.id === "btnPlanAuto") {
-          const numTerms = Math.max(1, Math.min(10, Number(state.ui.planNumTerms) || 4));
+          const auditNow = runAudit();
+          const numTerms = Math.max(1, Math.min(10, Number(state.ui.planNumTerms) || suggestPlanTerms(auditNow)));
           const targetG10 = isFinite(Number(state.ui.planTargetG10)) ? Number(state.ui.planTargetG10) : 7;
           const p = E.planSemesters({
-            auditResult: runAudit(),
+            auditResult: auditNow,
             assignments: {},
             numTerms,
             targetG10,

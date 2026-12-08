@@ -298,6 +298,23 @@ Lỗi đã sửa trong đợt này:
   thử trang chủ rồi fallback `/Login.aspx`, cờ `loggedIn` chống dò sai hướng.
 - Test: 21 test (thêm 2 test cho `planSemesters`), đều pass khi có fixtures.
 
+## 8i. Vá 3 điểm yếu phát hiện khi rà bản zip "updated"
+
+1. **Thứ tự môn khi lập kế hoạch** (`planSemesters` → `warnings[]`):
+   CTĐT của trường **không** có cột học phần tiên quyết (`prereq` rỗng với cả 102 HP), nên app kiểm tra gián tiếp:
+   - nhóm môn đánh số ở cuối tên: `familyOf("Phục hình 3") = {base:"phục hình", n:3}` → số nhỏ phải ở kỳ ≤ số lớn;
+   - kỳ trong CTĐT: môn kỳ sớm không được xếp sau môn kỳ muộn (bỏ qua GDTC/GDQP vì cố ý xếp sớm, bỏ qua môn `status="failed"` vì đã học);
+   - `input.autoFill` giờ **sửa thứ tự nhóm môn** sau khi chia đều: giữ nguyên tập kỳ của nhóm nhưng gán lại theo số tăng dần.
+2. **Cảnh báo tải tín chỉ** (`kind: "load"`, ngưỡng `TERM_MAX_TC = 25`), kỳ trống, và môn chưa xếp kỳ.
+   Khi chưa phân kỳ gì, chỉ hiện **một** gợi ý thay vì N cảnh báo "kỳ trống".
+   Số kỳ gợi ý = `ceil(creditsToGo / 22)` (mặc định `planNumTerms: 0` = tự gợi ý; nhập tay thì ghi đè).
+3. **Hiện TC học lại**: `audit()` trả thêm `retakeBreakdown[] {code,name,credits,passedNow}`;
+   tab Xét tốt nghiệp và báo cáo PDF in "Tín chỉ học lại đang tính: 7 / 13,85 TC (ngưỡng 5% của 277 TC) — …",
+   nêu rõ môn nào đang tính và môn nào **đã qua sau khi học lại** vẫn bị tính.
+
+Test: **25/25 pass** (thêm 4 test: TC học lại khi đã qua, cảnh báo quá tải, cảnh báo đảo thứ tự, số kỳ gợi ý không quá tải).
+Đo lại mobile 320/360/390/430 px cho tab Kế hoạch / Xét tốt nghiệp / báo cáo: không tràn ngang.
+
 ## 8g. Đóng gói & GitHub
 
 - Repo: `https://github.com/anonyloveme/hubt_gpa` (public, nhánh `main`, commit đầu `5434ca6`), 23 file.

@@ -309,3 +309,59 @@ t("planSemesters: tự động chia đều môn còn lại vào N kỳ và tính
   assert.ok(plan.terms[3].gpaAfter > a.sum.gpa4Cum);
 });
 
+
+/* ---------- Các bổ sung sau khi rà soát bản zip "updated" ---------- */
+
+test("audit: TC học lại tính cả học phần từng F dù đã học lại và qua", () => {
+  const all = active.filter((c) => !c.noGpa && (!c.isGraduationOption || c.code === "23139B998"))
+    .map((c) => ({ code: c.code, credits: c.credits, g10: 8.0 }));
+  all.push(...active.filter((c) => c.noGpa).map((c) => ({ code: c.code, credits: c.credits, g10: 7.0 })));
+  const code = "191395021";                                  // Giải phẫu răng, 5 TC
+  const i = all.findIndex((g) => g.code === code);
+  all[i].g10 = 3.0;                                          // lần 1: F
+  all.splice(i + 1, 0, { code, credits: 5, g10: 7.0 });      // lần 2: qua
+
+  const a = E.audit({ courses: active, grades: all, settings: {} });
+  assert.equal(a.retakeCredits, 5);
+  const item = a.retakeBreakdown.find((r) => r.code === code);
+  assert.ok(item, "phải có trong danh sách TC học lại");
+  assert.equal(item.passedNow, true);
+  assert.equal(a.demoteByRetake, false);                     // 5 TC < 5% của 277 TC
+});
+
+test("planSemesters: cảnh báo khi dồn quá nhiều tín chỉ vào một kỳ", () => {
+  const partial = active.slice(0, 40).map((c) => ({ code: c.code, credits: c.credits, g10: 7.5 }));
+  const a = E.audit({ courses: active, grades: partial, settings: {} });
+  const one = E.planSemesters({ auditResult: a, assignments: {}, numTerms: 1, targetG10: 7, autoFill: true });
+  assert.ok(one.warnings.some((w) => w.kind === "load"), "phải cảnh báo quá tải tín chỉ");
+
+  const eight = E.planSemesters({ auditResult: a, assignments: {}, numTerms: 8, targetG10: 7, autoFill: true });
+  assert.equal(eight.warnings.filter((w) => w.kind === "load").length, 0, "8 kỳ thì không quá tải");
+  assert.equal(eight.unassigned.length, 0);
+});
+
+test("planSemesters: cảnh báo đảo thứ tự so với kỳ trong CTĐT", () => {
+  const partial = active.slice(0, 40).map((c) => ({ code: c.code, credits: c.credits, g10: 7.5 }));
+  const a = E.audit({ courses: active, grades: partial, settings: {} });
+  const plan = E.planSemesters({ auditResult: a, assignments: {}, numTerms: 8, targetG10: 7, autoFill: true });
+  const byTerm = plan.items.filter((it) => it.kind === "Bắt buộc" && it.course.term > 1);
+  const first = byTerm[0], last = [...byTerm].sort((x, y) => y.course.term - x.course.term)[0];
+  // xếp môn kỳ cuối vào kỳ 1 và môn kỳ đầu vào kỳ cuối -> phải bị cảnh báo
+  const bad = E.planSemesters({
+    auditResult: a,
+    assignments: Object.assign({}, plan.assignments, { [first.course.code]: 8, [last.course.code]: 1 }),
+    numTerms: 8,
+    targetG10: 7,
+    autoFill: false,
+  });
+  assert.ok(bad.warnings.some((w) => w.kind === "order"), "phải phát hiện đảo thứ tự");
+});
+
+test("planSemesters: số kỳ gợi ý ~22 TC/kỳ không gây quá tải", () => {
+  const partial = active.slice(0, 40).map((c) => ({ code: c.code, credits: c.credits, g10: 7.5 }));
+  const a = E.audit({ courses: active, grades: partial, settings: {} });
+  const suggested = Math.max(1, Math.min(10, Math.ceil(a.creditsToGo / 22)));
+  const p = E.planSemesters({ auditResult: a, assignments: {}, numTerms: suggested, targetG10: 7, autoFill: true });
+  assert.equal(p.warnings.filter((w) => w.kind === "load").length, 0);
+  assert.equal(p.unassigned.length, 0);
+});
