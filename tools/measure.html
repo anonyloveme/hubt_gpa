@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8">
+<style>body{margin:0;font:12px monospace}iframe{width:420px;height:1200px;border:0}pre{margin:0;white-space:pre-wrap}</style>
+<pre id="out">measuring…</pre>
+<iframe id="f" src="/#grades"></iframe>
+<script>
+document.getElementById('f').onload = () => setTimeout(() => {
+  const d = document.getElementById('f').contentDocument;
+  const cw = d.documentElement.clientWidth;
+  const cards = d.querySelector('.cards');
+  const cs = cards ? getComputedStyle(cards).gridTemplateColumns : 'n/a';
+  const widths = cards ? [...cards.children].map(c => Math.round(c.getBoundingClientRect().width)) : [];
+  const over = [...d.querySelectorAll('body *')].filter(el => {
+    if (el.closest('.tableWrap')) return false;
+    return el.getBoundingClientRect().right > cw + 1;
+  }).map(el => el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ').join('.') : '') +
+      ' right=' + Math.round(el.getBoundingClientRect().right)).slice(0, 12);
+  document.getElementById('out').textContent =
+    'CW=' + cw + '\ncards cols=' + cs + '\nwidths=' + widths.join(',') +
+    '\nover=' + (over.length ? '\n' + over.join('\n') : 'none');
+}, 900);
+</script>

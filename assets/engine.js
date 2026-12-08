@@ -1,0 +1,496 @@
+/* =============================================================
+   engine.js — Lõi tính điểm HUBT (Khóa 28 – CTĐT Răng Hàm Mặt)
+   Quy chế: Sổ tay sinh viên HUBT (đào tạo theo tín chỉ)
+   Dùng được ở browser (window.HUBTEngine) và Node (module.exports)
+   ============================================================= */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.HUBTEngine = factory();
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  /* ---------- Bảng quy đổi điểm học phần (Sổ tay SV) ---------- */
+  const BANDS = [
+    { letter: "A",  min: 8.5, max: 10,    g4: 4.0, rank: "Giỏi" },
+    { letter: "B+", min: 7.8, max: 8.49,  g4: 3.5, rank: "Giỏi/Khá" },
+    { letter: "B",  min: 7.0, max: 7.79,  g4: 3.0, rank: "Khá" },
+    { letter: "C+", min: 6.3, max: 6.99,  g4: 2.5, rank: "Trung bình" },
+    { letter: "C",  min: 5.5, max: 6.29,  g4: 2.0, rank: "Trung bình" },
+    { letter: "D+", min: 4.8, max: 5.49,  g4: 1.5, rank: "Trung bình yếu" },
+    { letter: "D",  min: 4.0, max: 4.79,  g4: 1.0, rank: "Trung bình yếu" },
+    { letter: "F",  min: 0,   max: 3.99,  g4: 0.0, rank: "Kém – Không đạt" },
+  ];
+  const PASS_LETTERS = ["A", "B+", "B", "C+", "C", "D+", "D"];
+
+  /* ---------- Hạng tốt nghiệp (Sổ tay SV – xét trên TBC tích lũy hệ 4) ---------- */
+  const CLASSES = [
+    { key: "XS", name: "Xuất sắc", short: "XS", minGpa4: 3.60, minGpa10: 9.0, color: "#7c3aed" },
+    { key: "G",  name: "Giỏi",     short: "Giỏi", minGpa4: 3.20, minGpa10: 8.0, color: "#2563eb" },
+    { key: "K",  name: "Khá",      short: "Khá", minGpa4: 2.50, minGpa10: 7.0, color: "#0891b2" },
+    { key: "TB", name: "Trung bình", short: "TB", minGpa4: 2.00, minGpa10: 5.0, color: "#65a30d" },
+    { key: "KĐ", name: "Không đạt", short: "KĐ", minGpa4: 0, minGpa10: 0, color: "#dc2626" },
+  ];
+
+  /* ---------- Học cải thiện / học lại (Sổ tay SV) ----------
+     - Được học cải thiện: học phần đạt điểm C (5,5–6,2) hoặc D (4,0–5,4)
+     - Điểm F: bắt buộc học lại (HP bắt buộc) / học lại hoặc đổi HP tương đương (HP tự chọn)
+     - Điểm cao nhất trong các lần học được dùng tính TBC tích lũy (mọi lần vẫn lưu hồ sơ) */
+  const IMPROVE = {
+    letters: ["C", "D+", "D"],
+    extraLetters: ["C+"],
+    minScore: 4.0,
+    maxScore: 6.2,
+    note: "Sổ tay SV: học phần đạt điểm C (5,5–6,2) hoặc D (4,0–5,4) được đăng ký học cải thiện để nâng TBC tích lũy.",
+    postponeNote: "Đã đủ điều kiện tốt nghiệp nhưng muốn học cải thiện học phần điểm D: nộp đơn xin hoãn công nhận tốt nghiệp cho Trưởng phòng Quản lý Đào tạo chậm nhất 7 ngày trước khi Hội đồng xét tốt nghiệp họp.",
+  };
+  function canImprove(letter, includeExtra) {
+    const L = String(letter || "").toUpperCase();
+    if (IMPROVE.letters.indexOf(L) >= 0) return true;
+    return !!(includeExtra && IMPROVE.extraLetters.indexOf(L) >= 0);
+  }
+  function improveEligibleScore(score, includeExtra) {
+    return canImprove(letterFrom10(score), includeExtra);
+  }
+
+  const DEFAULTS = {
+    /* Tổng tín chỉ phải tích lũy: null = tự tính từ chính CTĐT
+       (TC bắt buộc + TC tự chọn + TC phương án tốt nghiệp), không phụ thuộc tài liệu ngoài */
+    totalCredits: null,
+    /* Cách tính học phần tự chọn:
+       "all"     = phải hoàn thành TẤT CẢ học phần tự chọn trong CTĐT (mặc định – đúng file CTĐT)
+       "credits" = chỉ cần tích lũy đủ số TC tự chọn ở dưới */
+    electiveMode: "all",
+    electiveCredits: 12,
+    /* Phương án tốt nghiệp: 'tt-tn' = Thực tập + Thi TN (11 TC) | 'kl-tn' = KLTN + Thi TN (12 TC) */
+    gradOption: "tt-tn",
+    /* GDTC, GDQP-AN không tính vào TBC (chuẩn Bộ GD&ĐT – đã kiểm chứng với trang điểm của trường) */
+    excludeNoGpa: true,
+    /* Hạ hạng tốt nghiệp */
+    retakeCredits: null,          // null = tự tính từ các học phần F
+    disciplineSanctioned: false,  // đã bị kỷ luật từ cảnh cáo trở lên
+    retakeRatioLimit: 0.05,       // > 5% tổng tín chỉ CTĐT
+    pickedElectives: [],          // mã HP tự chọn sinh viên dự định học
+    includeCplusImprove: false,   // cho phép cải thiện cả C+ (ngoài phạm vi Sổ tay nêu)
+  };
+
+  const GRAD_OPTIONS = {
+    "tt-tn": { name: "Thực tập + Thi tốt nghiệp", credits: 11, codes: ["23139B998"] },
+    "kl-tn": { name: "Khóa luận tốt nghiệp + Thi tốt nghiệp", credits: 12, codes: ["191396999", "211396999"] },
+  };
+
+  /* ---------- Tiện ích ---------- */
+  const round1 = (x) => Math.round((Number(x) + Number.EPSILON) * 10) / 10;
+  const round2 = (x) => Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+  function bandOf10(score) {
+    if (score === null || score === undefined || score === "" || isNaN(score)) return null;
+    const v = round1(score);
+    if (v >= 8.5) return BANDS[0];
+    if (v >= 7.8) return BANDS[1];
+    if (v >= 7.0) return BANDS[2];
+    if (v >= 6.3) return BANDS[3];
+    if (v >= 5.5) return BANDS[4];
+    if (v >= 4.8) return BANDS[5];
+    if (v >= 4.0) return BANDS[6];
+    return BANDS[7];
+  }
+  function letterFrom10(s) { const b = bandOf10(s); return b ? b.letter : null; }
+  function bandOfLetter(l) { return BANDS.find((b) => b.letter === String(l).toUpperCase()) || null; }
+  function g4FromLetter(l) { const b = bandOfLetter(l); return b ? b.g4 : null; }
+  function g4From10(s) { const b = bandOf10(s); return b ? b.g4 : null; }
+  function isPassLetter(l) { return PASS_LETTERS.indexOf(String(l).toUpperCase()) >= 0; }
+  /* Điểm hệ 4 -> "loại chữ" gần nhất (dùng để diễn giải điểm cần đạt) */
+  function letterForG4(g4) {
+    for (let i = 0; i < BANDS.length; i++) {
+      if (BANDS[i].g4 <= g4 + 1e-9) return BANDS[i].letter;
+    }
+    return "F";
+  }
+  function bandNameForG4(g4) {
+    const l = letterForG4(g4);
+    const b = bandOfLetter(l);
+    return b ? b.rank : "Kém";
+  }
+
+  /* ---------- Tổng hợp điểm ---------- */
+  /**
+   * grades: [{code, name, credits, g10, letter?, counted?:bool, term?}]
+   * options: {excludeNoGpa:bool, noGpaCodes:Set}
+   */
+  function summarize(grades, options) {
+    const opt = options || {};
+    const excludeNoGpa = opt.excludeNoGpa !== false;
+    const noGpaCodes = opt.noGpaCodes || new Set();
+    const attempts = new Map(); // code -> {best, all:[], anyPass}
+
+    grades.forEach((g) => {
+      if (g.letter === undefined || g.letter === null || g.letter === "") {
+        g = Object.assign({}, g, { letter: letterFrom10(g.g10) });
+      }
+      if (g.g4 === undefined || g.g4 === null || g.g4 === "") {
+        g = Object.assign({}, g, { g4: g4FromLetter(g.letter) });
+      }
+      if (!(g.letter in { A: 1, "B+": 1, B: 1, "C+": 1, C: 1, "D+": 1, D: 1, F: 1 })) return;
+      const rec = attempts.get(g.code) || { best: null, all: [], anyPass: false };
+      rec.all.push(g);
+      if (!rec.best || Number(g.g10) > Number(rec.best.g10)) rec.best = g;
+      if (isPassLetter(g.letter)) rec.anyPass = true;
+      attempts.set(g.code, rec);
+    });
+
+    let points4 = 0, credits4 = 0, points10 = 0, credits10 = 0;   // "học tập" (mọi lần học, tính 1 lần/HP)
+    let pPass = 0, cPass = 0, p10Pass = 0, c10Pass = 0;           // "tích lũy" (chỉ HP đạt)
+    const perCode = new Map();
+
+    attempts.forEach((rec, code) => {
+      const best = rec.best;
+      const credits = Number(best.credits) || 0;
+      const counted = !(excludeNoGpa && noGpaCodes.has(code));
+      if (!counted) { perCode.set(code, { best, counted: false, passed: rec.anyPass }); return; }
+      // TBC học tập: lấy điểm cao nhất của mỗi học phần (quy chế: thi lại/học lại lấy điểm cao nhất)
+      points4 += best.g4 * credits; credits4 += credits;
+      points10 += Number(best.g10) * credits; credits10 += credits;
+      if (rec.anyPass) {
+        pPass += best.g4 * credits; cPass += credits;
+        p10Pass += Number(best.g10) * credits; c10Pass += credits;
+      }
+      perCode.set(code, { best, counted: true, passed: rec.anyPass });
+    });
+
+    const safe = (a, b) => (b > 0 ? a / b : 0);
+    return {
+      gpa4: round2(safe(points4, credits4)),
+      gpa10: round2(safe(points10, credits10)),
+      gpa4Cum: round2(safe(pPass, cPass)),
+      gpa10Cum: round2(safe(p10Pass, c10Pass)),
+      points4, credits4, points10, credits10,
+      points4Cum: pPass, credits4Cum: cPass,
+      perCode,
+      attempts,
+    };
+  }
+
+  /* ---------- Xếp hạng tốt nghiệp ---------- */
+  function classify(gpa4) {
+    for (let i = 0; i < CLASSES.length; i++) {
+      if (gpa4 + 1e-9 >= CLASSES[i].minGpa4) return CLASSES[i];
+    }
+    return CLASSES[CLASSES.length - 1];
+  }
+  function classByKey(key) { return CLASSES.find((c) => c.key === key) || null; }
+  function nextClass(key) {
+    const i = CLASSES.findIndex((c) => c.key === key);
+    return i > 0 ? CLASSES[i - 1] : null;
+  }
+  function lowerClass(key) {
+    const i = CLASSES.findIndex((c) => c.key === key);
+    return i >= 0 && i < CLASSES.length - 2 ? CLASSES[i + 1] : null;
+  }
+
+  /* ---------- Dự báo ---------- */
+  /**
+   * Cho điểm hiện tại (P điểm hệ 4 / W tín chỉ đã tính) và R tín chỉ còn phải học (được tính GPA)
+   * Trả về: GPA cuối khóa, điểm TB cần đạt ở các môn còn lại để đạt từng hạng.
+   */
+  function forecast(state) {
+    const { points4, credits4, remainingCredits } = state;
+    const W = credits4, P = points4, R = Math.max(0, remainingCredits || 0);
+    const Wtot = W + R;
+    const currentGpa = W > 0 ? P / W : 0;
+    const maxGpa = Wtot > 0 ? (P + 4 * R) / Wtot : 0;
+    const minGpa = Wtot > 0 ? P / Wtot : 0;
+
+    const targets = CLASSES.filter((c) => c.key !== "KĐ").map((c) => {
+      const T = c.minGpa4;
+      let needed = null, feasible = true, guaranteed = false, needed10 = null;
+      if (R <= 0) {
+        feasible = currentGpa + 1e-9 >= T;
+        guaranteed = feasible;
+      } else {
+        needed = (T * Wtot - P) / R;
+        feasible = needed <= 4 + 1e-9;
+        guaranteed = currentGpa + 1e-9 >= T;
+        if (needed <= 0) needed = 0;
+        // Điểm hệ 10 tương ứng (nếu mọi môn còn lại cùng một mức điểm)
+        needed10 = g4To10Approx(clamp(needed, 0, 4));
+      }
+      return {
+        key: c.key, name: c.name, minGpa4: T,
+        neededGpa4: needed === null ? null : round2(needed),
+        neededGpa4Raw: needed,
+        neededGpa10: needed === null ? null : (needed10 === null ? null : round1(needed10)),
+        neededLetter: needed === null ? null : (needed <= 0 ? "—" : letterForG4(clamp(needed, 0, 4))),
+        feasible, guaranteed,
+      };
+    });
+    return {
+      creditsNow: W, pointsNow: P, remainingCredits: R,
+      currentGpa: round2(currentGpa), maxGpa: round2(maxGpa), minGpa: round2(minGpa),
+      finalIfMax: round2(maxGpa),
+      targets,
+    };
+  }
+  /* Xấp xỉ điểm hệ 10 từ điểm hệ 4 (dùng cận dưới của khoảng quy đổi) */
+  function g4To10Approx(g4) {
+    if (g4 >= 4) return 8.5;
+    if (g4 >= 3.5) return 7.8;
+    if (g4 >= 3.0) return 7.0;
+    if (g4 >= 2.5) return 6.3;
+    if (g4 >= 2.0) return 5.5;
+    if (g4 >= 1.5) return 4.8;
+    if (g4 >= 1.0) return 4.0;
+    return 0;
+  }
+  /* Điểm GPA cuối khóa nếu các môn còn lại đều đạt `avg4` */
+  function finalGpaIf(state, avg4) {
+    const W = state.credits4 !== undefined ? state.credits4 : state.creditsNow;
+    const P = state.points4 !== undefined ? state.points4 : state.pointsNow;
+    const R = Math.max(0, state.remainingCredits || 0);
+    const tot = W + R;
+    return tot > 0 ? round2((P + avg4 * R) / tot) : 0;
+  }
+
+  /* ---------- Mô phỏng học cải thiện ---------- */
+  /**
+   * input: { courses, grades, settings, picks: {mã HP: điểm dự kiến} }
+   * Trả về GPA hiện tại, GPA sau cải thiện, chênh lệch và đóng góp từng học phần.
+   */
+  function planImprove(input) {
+    const settings = Object.assign({}, DEFAULTS, input.settings || {});
+    const courses = input.courses || [];
+    const grades = input.grades || [];
+    const picks = input.picks || {};
+    const noGpaCodes = new Set(courses.filter((c) => c.noGpa).map((c) => c.code));
+
+    const before = summarize(grades, { excludeNoGpa: settings.excludeNoGpa, noGpaCodes });
+    const newGrades = grades.map((g) => {
+      const pick = picks[g.code];
+      if (pick === undefined || pick === null || pick === "") return g;
+      const val = Number(pick);
+      if (!isFinite(val)) return g;
+      const best = Math.max(val, Number(g.g10));
+      const band = bandOf10(best);
+      return Object.assign({}, g, { g10: best, letter: band ? band.letter : g.letter, g4: band ? band.g4 : g.g4 });
+    });
+    const after = summarize(newGrades, { excludeNoGpa: settings.excludeNoGpa, noGpaCodes });
+
+    const rows = [];
+    Object.keys(picks).forEach((code) => {
+      const c = courses.find((x) => x.code === code);
+      if (!c) return;
+      const b = before.perCode.get(code);
+      const af = after.perCode.get(code);
+      if (!b || !b.best) return;
+      rows.push({
+        course: c,
+        oldG10: Number(b.best.g10), oldLetter: b.best.letter, oldG4: Number(b.best.g4),
+        newG10: Number(af.best.g10), newLetter: af.best.letter, newG4: Number(af.best.g4),
+        deltaPoints: (Number(af.best.g4) - Number(b.best.g4)) * c.credits,
+        deltaCredits: 0,
+      });
+    });
+    rows.sort((x, y) => y.deltaPoints - x.deltaPoints);
+
+    return {
+      before, after, rows,
+      gpaBefore: before.gpa4Cum, gpaAfter: after.gpa4Cum,
+      gpa10Before: before.gpa10Cum, gpa10After: after.gpa10Cum,
+      deltaGpa: round2(after.gpa4Cum - before.gpa4Cum),
+      deltaPoints: round2(after.points4Cum - before.points4Cum),
+      classBefore: classify(before.gpa4Cum),
+      classAfter: classify(after.gpa4Cum),
+      improvedCredits: rows.reduce((t, r) => t + r.course.credits, 0),
+    };
+  }
+
+  /* ---------- Kiểm tra tốt nghiệp ---------- */
+  /**
+   * input: { courses, grades, settings }
+   *  courses: CTĐT đã lọc (bỏ học phần bị hủy) – mỗi HP: code,name,credits,required,elective,
+   *           isGraduationOption,noGpa,group,term
+   *  grades:  [{code, credits, g10}]
+   */
+  function audit(input) {
+    const settings = Object.assign({}, DEFAULTS, input.settings || {});
+    const courses = input.courses || [];
+    const grades = input.grades || [];
+    const byCode = new Map();
+    courses.forEach((c) => byCode.set(c.code, c));
+    const noGpaCodes = new Set(courses.filter((c) => c.noGpa).map((c) => c.code));
+
+    const sum = summarize(grades, { excludeNoGpa: settings.excludeNoGpa, noGpaCodes });
+
+    const gradOpt = GRAD_OPTIONS[settings.gradOption] || GRAD_OPTIONS["tt-tn"];
+    const isGradCode = (c) => !!c.isGraduationOption;
+    const picked = new Set(settings.pickedElectives || []);
+
+    const rows = courses.map((c) => {
+      const rec = sum.perCode.get(c.code) || null;
+      let status = "empty";                       // empty | passed | failed
+      if (rec) status = rec.passed ? "passed" : "failed";
+      return {
+        course: c,
+        status,
+        g10: rec && rec.best ? Number(rec.best.g10) : null,
+        g4: rec && rec.best ? Number(rec.best.g4) : null,
+        letter: rec && rec.best ? rec.best.letter : null,
+        counted: !c.noGpa,
+      };
+    });
+
+    const missingRequired = rows.filter((r) => r.course.required && !isGradCode(r.course) && !r.course.noGpa && r.status !== "passed");
+    const missingNoGpa = rows.filter((r) => r.course.noGpa && r.status !== "passed");
+    const failed = rows.filter((r) => r.status === "failed");
+    const requiredPassedCredits = rows
+      .filter((r) => r.course.required && !isGradCode(r.course) && r.status === "passed")
+      .reduce((s, r) => s + r.course.credits, 0);
+    const requiredTotal = courses
+      .filter((c) => c.required && !isGradCode(c) && !c.noGpa)
+      .reduce((s, c) => s + c.credits, 0);
+
+    /* Tự chọn: toàn bộ HP tự chọn (không kể nhóm tốt nghiệp) */
+    const electivePool = rows.filter((r) => r.course.elective && !isGradCode(r.course));
+    const electivePoolTotal = electivePool.reduce((s, r) => s + r.course.credits, 0);
+    const electiveMissing = electivePool.filter((r) => r.status !== "passed");
+    const electiveEarned = electivePool
+      .filter((r) => r.status === "passed")
+      .reduce((s, r) => s + r.course.credits, 0);
+    const electiveMode = settings.electiveMode === "credits" ? "credits" : "all";
+    const electiveRequired = electiveMode === "all" ? electivePoolTotal : (Number(settings.electiveCredits) || 0);
+    const electivePlannedCredits = electivePool
+      .filter((r) => r.status === "passed" || picked.has(r.course.code))
+      .reduce((s, r) => s + r.course.credits, 0);
+
+    /* Nhóm tốt nghiệp (chọn 1 phương án) */
+    const gradCourses = courses.filter(isGradCode);
+    const gradSelected = gradCourses.filter((c) => gradOpt.codes.indexOf(c.code) >= 0);
+    const gradEarned = gradSelected
+      .map((c) => rows.find((r) => r.course.code === c.code))
+      .filter((r) => r && r.status === "passed")
+      .reduce((s, r) => s + r.course.credits, 0);
+
+    /* Tín chỉ đã tích lũy (tính vào tổng 247) */
+    const earnedCredits = rows
+      .filter((r) => r.status === "passed" && !r.course.noGpa && !isGradCode(r.course))
+      .reduce((s, r) => s + r.course.credits, 0);
+    const earnedCreditsAll = rows
+      .filter((r) => r.status === "passed")
+      .reduce((s, r) => s + r.course.credits, 0);
+
+    /* Tín chỉ còn phải học để đủ tổng */
+    const remainingRequiredCredits = missingRequired.reduce((s, r) => s + r.course.credits, 0);
+    const remainingElectiveCredits = electiveMode === "all"
+      ? electiveMissing.reduce((s, r) => s + r.course.credits, 0)
+      : Math.max(0, electiveRequired - electiveEarned);
+    const remainingGradCredits = Math.max(0, gradOpt.credits - gradEarned);
+    const creditsToGo = remainingRequiredCredits + remainingElectiveCredits + remainingGradCredits;
+
+    /* Tín chỉ còn phải học CÓ TÍNH GPA (dùng cho dự báo) */
+    const remainingGpaCredits = missingRequired.reduce(
+      (s, r) => s + (r.course.noGpa ? 0 : r.course.credits), 0
+    ) + remainingElectiveCredits + Math.max(0, remainingGradCredits);
+
+    /* Tổng tín chỉ: suy ra từ CTĐT (bắt buộc + tự chọn + tốt nghiệp) */
+    const plannedTotal = requiredTotal + electiveRequired + gradOpt.credits;
+    const totalCredits = Number(settings.totalCredits) > 0 ? Number(settings.totalCredits) : plannedTotal;
+
+    /* Hạng hiện tại & dự báo */
+    const currentClass = classify(sum.gpa4Cum);
+    const fc = forecast({
+      points4: sum.points4Cum, credits4: sum.credits4Cum,
+      remainingCredits: remainingGpaCredits,
+    });
+    /* Nếu tín chỉ tự chọn đã chọn nhiều hơn mức tối thiểu, R không đổi (điểm vẫn tính) */
+
+    /* Hạ hạng tốt nghiệp */
+    const retakeCredits = settings.retakeCredits === null || settings.retakeCredits === undefined
+      ? failed.reduce((s, r) => s + r.course.credits, 0)
+      : Number(settings.retakeCredits) || 0;
+    const retakeLimit = totalCredits * settings.retakeRatioLimit;
+    const demoteByRetake = retakeCredits > retakeLimit + 1e-9;
+    const demoteByDiscipline = !!settings.disciplineSanctioned;
+    const demote = (demoteByRetake || demoteByDiscipline);
+
+    const qualifiesGpa = sum.gpa4Cum + 1e-9 >= 2.0;
+    const noMissingRequired = missingRequired.length === 0 && failed.length === 0;
+    const enoughElective = electiveMode === "all" ? electiveMissing.length === 0 : electiveEarned >= electiveRequired;
+    const enoughTotal = earnedCredits + gradEarned >= totalCredits;
+    const eligible = qualifiesGpa && noMissingRequired && enoughElective && enoughTotal;
+
+    let awardedClass = currentClass;
+    if (demote && (currentClass.key === "XS" || currentClass.key === "G")) {
+      awardedClass = lowerClass(currentClass.key) || currentClass;
+    }
+
+    /* Kiểm tra tính nhất quán cấu hình */
+    const configWarnings = [];
+    if (Math.abs(plannedTotal - totalCredits) > 0.01) {
+      configWarnings.push(
+        "Cấu hình hiện tại: " + requiredTotal + " TC bắt buộc + " + electiveRequired +
+        " TC tự chọn + " + gradOpt.credits + " TC tốt nghiệp = " + plannedTotal +
+        " TC, nhưng tổng đang đặt là " + totalCredits + " TC. Hãy chỉnh ở tab Cài đặt."
+      );
+    }
+    if (remainingElectiveCredits > 0 && electivePool.length === 0) {
+      configWarnings.push("Không có học phần tự chọn nào trong CTĐT.");
+    }
+
+    return {
+      settings, gradOption: gradOpt,
+      sum,
+      rows,
+      requiredTotal,
+      requiredPassedCredits,
+      missingRequired,
+      missingNoGpa,
+      failed,
+      electivePool,
+      electivePoolTotal,
+      electiveMissing,
+      electiveMode,
+      electiveRequired,
+      electiveEarned,
+      electivePlannedCredits,
+      remainingElectiveCredits,
+      remainingRequiredCredits,
+      remainingGradCredits,
+      gradEarned,
+      creditsToGo,
+      remainingGpaCredits,
+      earnedCredits,
+      earnedCreditsAll,
+      plannedTotal,
+      totalCredits,
+      currentClass,
+      awardedClass,
+      forecast: fc,
+      retakeCredits,
+      retakeLimit,
+      demoteByRetake,
+      demoteByDiscipline,
+      demote,
+      qualifiesGpa,
+      noMissingRequired,
+      enoughElective,
+      enoughTotal,
+      eligible,
+      progress: {
+        required: requiredTotal ? requiredPassedCredits / requiredTotal : 1,
+        elective: electiveRequired ? Math.min(1, electiveEarned / electiveRequired) : 1,
+        total: totalCredits ? Math.min(1, earnedCredits / totalCredits) : 1,
+      },
+      configWarnings,
+    };
+  }
+
+  return {
+    BANDS, CLASSES, PASS_LETTERS, DEFAULTS, GRAD_OPTIONS, IMPROVE,
+    canImprove, improveEligibleScore, planImprove,
+    round1, round2, clamp,
+    bandOf10, letterFrom10, bandOfLetter, g4FromLetter, g4From10, isPassLetter,
+    letterForG4, bandNameForG4, g4To10Approx,
+    summarize, classify, classByKey, nextClass, lowerClass,
+    forecast, finalGpaIf, audit,
+  };
+});

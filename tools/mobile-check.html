@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8">
+<style>
+  body{margin:0;font:12px/1.4 monospace;background:#111;color:#0f0}
+  #bar{padding:6px 8px;white-space:pre-wrap}
+  iframe{border:0;background:#fff;display:block}
+</style>
+<pre id="bar">measuring…</pre>
+<iframe id="f"></iframe>
+<script>
+const q = new URLSearchParams(location.search);
+const w = Number(q.get("w") || 390), tab = q.get("tab") || "grades", h = Number(q.get("h") || 2600);
+const f = document.getElementById("f");
+f.width = w; f.height = h;
+f.src = (tab === "report") ? "/?report=1" : ("/#" + tab);
+f.onload = () => setTimeout(() => {
+  const d = f.contentDocument, win = f.contentWindow;
+  const cw = d.documentElement.clientWidth;
+  const sw = d.documentElement.scrollWidth;
+  const over = [...d.querySelectorAll("body *")].filter(el => {
+    if (el.closest(".tableWrap") || el.closest(".elecList")) return false;   // vùng cuộn trong khung
+    const r = el.getBoundingClientRect();
+    return r.right > cw + 1 || r.left < -1;
+  }).map(el => el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ")[0] : "") +
+      "@" + Math.round(el.getBoundingClientRect().right)).slice(0, 8);
+  const smallTap = [...d.querySelectorAll("button, a, input[type=checkbox], label.btn")]
+    .filter(el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.height < 32; })
+    .map(el => el.tagName.toLowerCase() + "." + String(el.className).split(" ")[0] + ":" + Math.round(el.getBoundingClientRect().height))
+    .slice(0, 6);
+  const inputFont = [...d.querySelectorAll("input,select,textarea")]
+    .filter(el => el.offsetParent !== null && !["checkbox", "radio", "range", "file", "color"].includes((el.type || "").toLowerCase()))
+    .map(el => parseFloat(win.getComputedStyle(el).fontSize)).filter(Boolean);
+  const minFont = inputFont.length ? Math.min(...inputFont) : 0;
+  const tw = d.querySelector(".tableWrap");
+  document.getElementById("bar").textContent =
+    "w=" + w + " tab=" + tab + " | clientWidth=" + cw + " scrollWidth=" + sw +
+    (sw > cw + 1 ? "  ❌ TRÀN NGANG" : "  ✅ không tràn") +
+    "\nover: " + (over.length ? over.join(", ") : "none") +
+    "\ntap<32px: " + (smallTap.length ? smallTap.join(", ") : "none") +
+    "\nfont ô nhập nhỏ nhất: " + minFont + "px (iOS cần ≥16px)" +
+    "\nbảng rộng/khung: " + (tw ? Math.round(tw.scrollWidth) + "/" + Math.round(tw.clientWidth) : "n/a");
+  const y = Number(q.get("scroll") || 0);
+  if (y) { win.scrollTo(0, y); }
+}, 700);
+</script>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HUBT GPA · Tính điểm &amp; Xét tốt nghiệp · K28 Răng Hàm Mặt</title>
+<link rel="stylesheet" href="assets/app.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">HUBT</div>
+    <div>
+      <h1>Tính điểm &amp; Xét tốt nghiệp</h1>
+      <p class="sub" id="topSub">Khóa 28 · Răng Hàm Mặt · Quy chế tín chỉ HUBT</p>
+    </div>
+  </div>
+  <div class="topRight">
+    <div class="who" id="whoBox">
+      <strong id="whoName">Chưa có dữ liệu</strong>
+      <span id="whoCode">Nhập hoặc đăng nhập để bắt đầu</span>
+    </div>
+    <button class="btn login" id="btnLoginTop" title="Đăng nhập cổng tinchi.hubt.edu.vn để tự lấy bảng điểm">
+      Đăng nhập
+    </button>
+    <button class="btn ghost" id="btnReset" title="Xóa toàn bộ điểm đã nhập">Làm mới</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-tab="grades">Bảng điểm</button>
+  <button class="tab" data-tab="graduation">Xét tốt nghiệp</button>
+  <button class="tab" data-tab="forecast">Dự báo hạng</button>
+  <button class="tab" data-tab="improve">Cải thiện điểm</button>
+  <button class="tab" data-tab="convert">Quy đổi điểm</button>
+  <button class="tab" data-tab="settings">Cài đặt</button>
+</nav>
+
+<main>
+  <!-- ================= BẢNG ĐIỂM ================= -->
+  <section class="pane active" id="pane-grades">
+    <div class="panel emptyBox" id="emptyBox">
+      <h2>Chưa có điểm — bắt đầu bằng 1 trong 2 cách</h2>
+      <p class="muted" style="margin:6px 0 12px">
+        Bảng học phần bên dưới là toàn bộ chương trình đào tạo, bạn chỉ cần nạp điểm:
+        <b>đăng nhập cổng trường</b> để tự lấy, hoặc <b>lưu trang KetQuaHocTap.aspx</b> rồi nhập từ file HTML.
+        Mọi phép tính chạy trên máy bạn.
+      </p>
+      <button class="btn primary" id="btnLoginEmpty">Đăng nhập ngay</button>
+    </div>
+
+    <div class="cards" id="summaryCards"></div>
+
+    <div class="ctaRow">
+      <button class="btn primary" data-goto="graduation">Xét tốt nghiệp ngay</button>
+      <button class="btn" data-goto="forecast">Dự báo hạng tốt nghiệp</button>
+      <button class="btn" data-goto="improve">Học cải thiện điểm</button>
+      <span class="hint">Xem môn còn thiếu, tín chỉ tự chọn cần học và mức điểm cần đạt ở các môn còn lại.</span>
+    </div>
+
+    <div class="panel">
+      <div class="panelHead">
+        <h2>Nhập điểm</h2>
+        <span class="hint">Điểm hệ 10 (0 – 10). Hệ 4, điểm chữ và GPA tự tính theo Sổ tay sinh viên.</span>
+      </div>
+      <div class="importRow">
+        <button class="btn" id="btnLogin">Đăng nhập tinchi.hubt.edu.vn</button>
+        <span class="sep"></span>
+        <label class="btn">
+          Nhập từ file HTML đã lưu
+          <input type="file" id="fileHtml" accept=".html,.htm,text/html" hidden />
+        </label>
+        <button class="btn" id="btnPaste">Dán HTML trang điểm</button>
+        <span class="importNote" id="importNote"></span>
+      </div>
+      <div class="tipLine">
+        Mẹo: mở <b>tinchi.hubt.edu.vn</b> → <b>Ctrl+S</b> lưu trang <i>KetQuaHocTap.aspx</i> (hoặc Ctrl+U rồi lưu)
+        → chọn file ở đây. Cách này không cần mật khẩu và luôn chạy offline.
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panelHead">
+        <h2>Danh sách học phần</h2>
+        <div class="filters">
+          <input type="search" id="search" placeholder="Tìm tên hoặc mã học phần…" />
+          <select id="filter">
+            <option value="all">Tất cả học phần</option>
+            <option value="todo">Còn phải học</option>
+            <option value="passed">Đã đạt</option>
+            <option value="failed">Không đạt (F)</option>
+            <option value="required">Bắt buộc</option>
+            <option value="elective">Tự chọn</option>
+          </select>
+        </div>
+      </div>
+      <div class="courseCards" id="courseCards"></div>
+
+      <div class="tableWrap" id="courseTableWrap">
+        <table class="grid" id="courseTable">
+          <thead>
+            <tr>
+              <th>Kỳ</th><th>Mã HP</th><th>Tên học phần</th><th class="col-group">Khối</th>
+              <th class="num">TC</th><th class="num">Điểm 10</th><th class="num col-g4">Hệ 4</th>
+              <th>Điểm chữ</th><th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="tableFoot" id="tableFoot"></div>
+    </div>
+
+    <div id="calcPanel"></div>
+  </section>
+
+  <!-- ================= XÉT TỐT NGHIỆP ================= -->
+  <section class="pane" id="pane-graduation">
+    <div id="gradReport"></div>
+  </section>
+
+  <!-- ================= DỰ BÁO ================= -->
+  <section class="pane" id="pane-forecast">
+    <div id="forecastPane"></div>
+  </section>
+
+  <!-- ================= CẢI THIỆN ĐIỂM ================= -->
+  <section class="pane" id="pane-improve">
+    <div id="improvePane"></div>
+  </section>
+
+  <!-- ================= QUY ĐỔI ================= -->
+  <section class="pane" id="pane-convert">
+    <div class="panel">
+      <div class="panelHead"><h2>Quy đổi điểm</h2><span class="hint">Theo bảng quy đổi điểm học phần – Sổ tay sinh viên HUBT</span></div>
+      <div class="convertBox">
+        <div>
+          <label class="lbl">Điểm hệ 10</label>
+          <input type="text" id="cv10" inputmode="decimal" value="7,5" autocomplete="off" />
+        </div>
+        <div class="arrow">→</div>
+        <div class="convertOut" id="cvOut">—</div>
+      </div>
+      <div class="tableWrap">
+        <table class="grid small">
+          <thead><tr><th>Điểm chữ</th><th>Xếp loại</th><th class="num">Hệ 10</th><th class="num">Hệ 4</th><th>Kết quả học phần</th></tr></thead>
+          <tbody id="cvTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CÀI ĐẶT ================= -->
+  <section class="pane" id="pane-settings">
+    <div class="panel">
+      <div class="panelHead"><h2>Thông tin sinh viên</h2></div>
+      <div class="formGrid">
+        <label>Họ và tên<input type="text" id="setName" placeholder="Nguyễn Văn A" /></label>
+        <label>Mã sinh viên<input type="text" id="setCode" placeholder="2823…" /></label>
+        <label class="wide">Ngành / Chương trình<input type="text" id="setProgram" /></label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panelHead"><h2>Quy chế áp dụng</h2><span class="hint">Khóa 28 · CTĐT Bác sĩ Răng Hàm Mặt</span></div>
+      <div class="formGrid">
+        <label>Tổng tín chỉ phải tích lũy
+          <input type="number" id="setTotal" readonly />
+          <small>Tự động (không sửa) = TC bắt buộc + tự chọn + tốt nghiệp; không kể GDTC, GDQP-AN</small>
+        </label>
+        <label>Cách tính học phần tự chọn
+          <select id="setElectiveMode">
+            <option value="all">Học hết tất cả học phần trong CTĐT (chuẩn)</option>
+            <option value="credits">Chỉ cần tích lũy đủ số tín chỉ</option>
+          </select>
+          <small>Theo file CTĐT: 19 học phần tự chọn (42 TC) đều phải học, cộng 224 TC bắt buộc
+            → 277 TC (chưa kể GDTC, GDQP).</small>
+        </label>
+        <label>Số tín chỉ tự chọn (nếu chọn cách 2)
+          <input type="number" id="setElective" min="0" step="1" />
+          <small>Chỉ dùng khi chọn “Chỉ cần tích lũy đủ số tín chỉ”.</small>
+        </label>
+        <label>Phương án tốt nghiệp
+          <select id="setGradOption">
+            <option value="tt-tn">Thực tập + Thi tốt nghiệp (11 TC)</option>
+            <option value="kl-tn">Khóa luận + Thi tốt nghiệp (12 TC)</option>
+          </select>
+        </label>
+        <label>Tín chỉ đã thi lại / học lại
+          <input type="number" id="setRetake" min="0" step="1" placeholder="Tự tính từ điểm F" />
+          <small>Để trống = tự tính. Quá 5% tổng TC (≈12,35 TC) thì hạ 1 mức hạng.</small>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="setExcludeNoGpa" /> Không tính GDTC, GDQP-AN vào TBC (đúng như trang điểm của trường)</label>
+      <label class="check"><input type="checkbox" id="setDiscipline" /> Đã bị kỷ luật từ mức cảnh cáo trở lên</label>
+      <div class="configSum" id="configSum"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panelHead"><h2>Dữ liệu</h2></div>
+      <div class="importRow">
+        <button class="btn" id="btnExport">Xuất JSON</button>
+        <label class="btn">Nhập JSON<input type="file" id="fileJson" accept=".json,application/json" hidden /></label>
+        <button class="btn" id="btnPrint">In / Lưu PDF báo cáo</button>
+      </div>
+      <p class="muted small">Dữ liệu chỉ lưu trên máy bạn (localStorage). Không gửi điểm hay mật khẩu đi đâu ngoài máy chủ của trường.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>Công cụ tham khảo, không thay thế kết quả chính thức của Phòng Đào tạo.</span>
+  <span id="footVersion"></span>
+</footer>
+
+<!-- Modal dán HTML -->
+<div class="modal" id="modal">
+  <div class="modalBox">
+    <h3 id="modalTitle">Dán HTML trang điểm</h3>
+    <p class="muted small" id="modalDesc">Mở trang điểm của trường, nhấn Ctrl+U (xem mã nguồn), Ctrl+A, Ctrl+C rồi dán vào đây.</p>
+    <textarea id="modalText" placeholder="&lt;html&gt;…"></textarea>
+    <div class="modalActions">
+      <button class="btn" id="modalCancel">Hủy</button>
+      <button class="btn primary" id="modalOk">Nhập dữ liệu</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/data.js"></script>
+<script src="assets/engine.js"></script>
+<script src="assets/hubt-parser.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

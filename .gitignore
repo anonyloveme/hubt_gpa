@@ -1,0 +1,16 @@
+node_modules/
+logs/
+shots/
+cf-dist/
+.wrangler/
+*.tmp
+
+# Dữ liệu cá nhân: bảng điểm + trang CTĐT lưu từ cổng trường, log đăng nhập
+Diem.html
+Phần mềm quản lý đào tạo tín chỉ UniSoft - Thiên An.html
+Diem_files/
+Phần mềm quản lý đào tạo tín chỉ UniSoft - Thiên An_files/
+fixtures/*.html
+report.pdf
+m-*.png
+*.zip

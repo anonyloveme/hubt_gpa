@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Seed demo</title>
+<script src="../assets/hubt-parser.js"></script>
+<script>
+/* Công cụ DEV: nạp bảng điểm Diem.html vào localStorage rồi mở tab chỉ định.
+   Dùng cho chụp màn hình / kiểm thử giao diện. Không phải chức năng của app. */
+fetch("../Diem.html").then(r => r.text()).then(t => {
+  const p = HUBTParser.parseGrades(t);
+  const s = {
+    meta: { studentName: p.meta.studentName, studentCode: p.meta.studentCode,
+      programTitle: "Chương trình đào tạo Đại học chính quy – Khóa 28 – Khoa Răng Hàm Mặt" },
+    scores: {}, settings: {}, school: p.summary,
+    ui: { tab: "grades", filter: "all", search: "", improvePicks: {}, improveTarget: 8 },
+  };
+  p.grades.forEach(g => { if (!(g.code in s.scores) || g.g10 > s.scores[g.code]) s.scores[g.code] = g.g10; });
+  localStorage.setItem("hubt-gpa-v1", JSON.stringify(s));
+  const tab = (location.hash || "#grades").slice(1);
+  location.replace("/#" + tab);
+});
+</script>

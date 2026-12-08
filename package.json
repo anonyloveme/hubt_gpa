@@ -1,0 +1,18 @@
+{
+  "name": "hubt-gpa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tính điểm GPA, quy đổi điểm và xét tốt nghiệp theo quy chế tín chỉ HUBT — Khóa 28, ngành Răng Hàm Mặt",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/engine.test.mjs",
+    "ui-test": "node tools/ui-smoke-test.mjs",
+    "build-data": "python tools/build-data.py",
+    "cf:build": "node tools/make-cf-dist.mjs",
+    "cf:deploy": "npx wrangler pages deploy cf-dist --project-name hubt-gpa",
+    "cf:dev": "npx wrangler pages dev cf-dist --port 8788"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}
