@@ -295,6 +295,22 @@ input[type="range"] { flex: 1; min-width: 220px; accent-color: var(--brand2); }
 /* Bảng dự báo: cuộn ngang trong khung, không đẩy cả trang */
 .tableWrap > table.targets { min-width: 420px; }
 
+/* Thẻ mobile dùng chung cho Kế hoạch học tập & Cải thiện điểm */
+.mobileCards { display: none; }
+.mCard {
+  padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px;
+}
+.mCard.done { background: #fbfffc; border-color: #cdebd6; }
+.mCardHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.mCardTitle { font-weight: 700; font-size: 14px; line-height: 1.35; min-width: 0; flex: 1; }
+.mCardMeta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mCardCtrl { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mCardCtrl select { flex: 1; min-width: 160px; }
+.mCardCtrl input.score { width: 88px; text-align: right; font-family: var(--mono); }
+.pill, .tag { white-space: nowrap; }
+label.check input[type="checkbox"], input[type="checkbox"] { flex-shrink: 0; }
+
 /* ---------- Điện thoại ---------- */
 @media (max-width: 760px) {
   .topbar { padding: 12px 14px; gap: 10px; }
@@ -320,17 +336,20 @@ input[type="range"] { flex: 1; min-width: 220px; accent-color: var(--brand2); }
   .elecList { grid-template-columns: 1fr; max-height: none; }
   /* iOS không tự zoom khi ô nhập ≥16px */
   input[type="search"], input[type="text"], input[type="number"], input[type="password"],
-  input[type="email"], input[type="tel"], select, textarea { font-size: 16px; }
+  input[type="email"], input[type="tel"], select, textarea { font-size: 16px; max-width: 100%; }
   table.grid { font-size: 13px; }
   table.grid thead th { padding: 8px 6px; font-size: 10.5px; }
   table.grid td { padding: 8px 6px; }
   table.grid input.score { width: 64px; font-size: 16px; }
   .cCard input.score { font-size: 16px; }
+  .tableWrap > table.targets { min-width: 0; width: 100%; }
   table.targets { font-size: 12.5px; }
-  table.targets th, table.targets td { padding: 7px 6px; }
-  .col-group, .col-g4, .col-note { display: none; }
-  #courseTableWrap { display: none; }
-  .courseCards { display: block; }
+  table.targets th, table.targets td { padding: 7px 5px; }
+  #pane-convert table.grid.small th, #pane-convert table.grid.small td { padding: 7px 4px; font-size: 12px; }
+  .col-group, .col-g4, .col-note, .col-m-hide { display: none; }
+  #courseTableWrap, .desktopTableWrap { display: none; }
+  .courseCards, .mobileCards { display: block; }
+  .sep { display: none; }
   input[type="checkbox"] { width: 20px; height: 20px; }
   table.grid td:first-child { padding-top: 12px; padding-bottom: 12px; }
   table.grid input[type="checkbox"] { margin: 0; }

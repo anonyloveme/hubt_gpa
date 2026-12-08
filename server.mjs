@@ -134,93 +134,133 @@ function buildBody(form, userField, pwField, username, password) {
   return new URLSearchParams(parts).toString();
 }
 
+function extractPortalAlert(html) {
+  const m = /alert\(\s*(['"])([\s\S]*?)\1\s*\)/i.exec(String(html || ""));
+  if (m && m[2]) {
+    const msg = m[2].replace(/\\n/g, " ").replace(/\s+/g, " ").trim();
+    if (msg) return msg;
+  }
+  return "";
+}
+
 async function loginAndFetchGrades(username, password, trace) {
   const jar = makeJar();
   const P = requireParser();
+  let loggedIn = false;
 
-  // 1) Trang đăng nhập
-  const pageRes = await request(LOGIN_URL, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0);
-  const loginHtml = await pageRes.text();
-  if (!pageRes.ok) throw new Error("Không tải được trang đăng nhập của trường (HTTP " + pageRes.status + ").");
-
-  const fields = pickLoginFields(loginHtml);
-  if (!fields || !fields.user || !fields.password) {
-    throw new Error("Không nhận diện được ô đăng nhập trên trang của trường. Hãy dùng cách nhập từ file HTML.");
-  }
-  if (trace) trace.push({ step: "form", action: fields.form.action || "(rỗng)",
-    fields: fields.form.inputs.map((i) => i.name).filter(Boolean),
-    userField: fields.user.name, passwordField: fields.password.name });
-
-  // 2) POST đăng nhập
-  const action = new URL(fields.form.action || LOGIN_URL, LOGIN_URL).toString();
-  const body = buildBody(fields.form, fields.user, fields.password, username, password);
-  const postRes = await request(action, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": "Mozilla/5.0 HUBT-GPA",
-      Referer: LOGIN_URL,
-    },
-    body,
-  }, jar, trace, 0);
-  const postHtml = await postRes.text();
-  if (trace) trace.push({ step: "post-result", status: postRes.status, len: postHtml.length,
-    hasPassword: /type\s*=\s*["']password["']/i.test(postHtml) });
-
-  // 3) Trang điểm
-  let gHtml = "", gStatus = 0;
-  const candidates = [GRADES_URL].concat(GRADES_FALLBACK.map((p) => new URL(p, HUBT_ORIGIN).toString()))
-    .filter((v, i, a) => a.indexOf(v) === i);
-  for (const url of candidates) {
-    const r = await request(url, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0);
-    if (!gStatus) gStatus = r.status;
-    const html = await r.text();
-    const n = P.parseGrades(html).grades.length;
-    if (trace) trace.push({ step: "grades-page", url, status: r.status, len: html.length, gradesFound: n });
-    if (n) { gHtml = html; break; }
-    if (!gHtml || /type\s*=\s*["']password["']/i.test(html)) gHtml = html;
-  }
-  const parsed = P.parseGrades(gHtml);
-
-  if (!parsed.grades.length) {
-    const loginPage = /type\s*=\s*["']password["']/i.test(gHtml);
-    const hint = loginPage
-      ? "Sai mã sinh viên hoặc mật khẩu, hoặc tài khoản đang bị khóa."
-      : "Đã đăng nhập nhưng trang điểm không có dữ liệu. Có thể tài khoản chưa được mở quyền xem điểm.";
-    const err = new Error(hint);
-    err.detail = { status: gStatus, sawLoginForm: loginPage };
-    throw err;
-  }
-
-  // 4) CTĐT (không bắt buộc)
-  let ctdtHtml = null;
   try {
-    const cRes = await request(CURRICULUM_URL, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0);
-    const cHtml = await cRes.text();
-    const cc = P.parseCurriculum(cHtml).courses.length;
-    if (trace) trace.push({ step: "ctdt-page", url: CURRICULUM_URL, status: cRes.status, courses: cc });
-    if (cc) ctdtHtml = cHtml;
-  } catch (e) {
-    if (trace) trace.push({ step: "ctdt-page", error: e.message });
+    // 1) Trang đăng nhập (thử LOGIN_URL, fallback sang /Login.aspx nếu cần)
+    let activeLoginUrl = LOGIN_URL;
+    let pageRes = await request(activeLoginUrl, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0);
+    let loginHtml = await pageRes.text();
+    let fields = pageRes.ok ? pickLoginFields(loginHtml) : null;
+
+    if ((!fields || !fields.user || !fields.password) && !/Login\.aspx$/i.test(activeLoginUrl)) {
+      activeLoginUrl = HUBT_ORIGIN + "/Login.aspx";
+      pageRes = await request(activeLoginUrl, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0);
+      loginHtml = await pageRes.text();
+      fields = pageRes.ok ? pickLoginFields(loginHtml) : null;
+    }
+
+    if (!pageRes.ok) throw new Error("Không tải được trang đăng nhập của trường (HTTP " + pageRes.status + ").");
+    if (!fields || !fields.user || !fields.password) {
+      throw new Error("Không nhận diện được ô đăng nhập trên trang của trường. Hãy dùng cách nhập từ file HTML.");
+    }
+    if (trace) trace.push({ step: "form", url: activeLoginUrl, action: fields.form.action || "(rỗng)",
+      fields: fields.form.inputs.map((i) => i.name).filter(Boolean),
+      userField: fields.user.name, passwordField: fields.password.name });
+
+    // 2) POST đăng nhập
+    const action = new URL(fields.form.action || activeLoginUrl, activeLoginUrl).toString();
+    const body = buildBody(fields.form, fields.user, fields.password, username, password);
+    const postRes = await request(action, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0 HUBT-GPA",
+        Referer: activeLoginUrl,
+      },
+      body,
+    }, jar, trace, 0);
+    const postHtml = await postRes.text();
+    const postAlert = extractPortalAlert(postHtml);
+    const stillOnLogin = /type\s*=\s*["']password["']/i.test(postHtml);
+    if (trace) trace.push({ step: "post-result", status: postRes.status, len: postHtml.length, hasPassword: stillOnLogin, alert: postAlert || undefined });
+
+    if (stillOnLogin && postAlert) {
+      const err = new Error(postAlert);
+      err.detail = { status: postRes.status, sawLoginForm: true };
+      throw err;
+    }
+    if (!stillOnLogin) loggedIn = true;
+
+    // 3) Trang điểm
+    let gHtml = "", gStatus = 0;
+    const candidates = [GRADES_URL].concat(GRADES_FALLBACK.map((p) => new URL(p, HUBT_ORIGIN).toString()))
+      .filter((v, i, a) => a.indexOf(v) === i);
+    for (const url of candidates) {
+      const r = await request(url, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA", Referer: activeLoginUrl } }, jar, trace, 0);
+      if (!gStatus) gStatus = r.status;
+      const html = await r.text();
+      const n = P.parseGrades(html).grades.length;
+      if (trace) trace.push({ step: "grades-page", url, status: r.status, len: html.length, gradesFound: n });
+      if (n) { gHtml = html; loggedIn = true; break; }
+      if (!gHtml || /type\s*=\s*["']password["']/i.test(html)) gHtml = html;
+    }
+    const parsed = P.parseGrades(gHtml);
+
+    if (!parsed.grades.length) {
+      const loginPage = /type\s*=\s*["']password["']/i.test(gHtml);
+      const alertMsg = extractPortalAlert(gHtml) || postAlert;
+      const hint = alertMsg
+        ? alertMsg
+        : loginPage
+          ? "Sai mã sinh viên hoặc mật khẩu, hoặc tài khoản đang bị khóa."
+          : "Đã đăng nhập nhưng trang điểm không có dữ liệu (có thể tài khoản có thông báo đánh giá giảng viên hoặc chưa mở quyền xem điểm).";
+      const err = new Error(hint);
+      err.detail = { status: gStatus, sawLoginForm: loginPage };
+      throw err;
+    }
+
+    // 4) CTĐT (không bắt buộc)
+    let ctdtHtml = null;
+    try {
+      const cRes = await request(CURRICULUM_URL, { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0);
+      const cHtml = await cRes.text();
+      const cc = P.parseCurriculum(cHtml).courses.length;
+      if (trace) trace.push({ step: "ctdt-page", url: CURRICULUM_URL, status: cRes.status, courses: cc });
+      if (cc) ctdtHtml = cHtml;
+    } catch (e) {
+      if (trace) trace.push({ step: "ctdt-page", error: e.message });
+    }
+
+    // Lưu HTML thô để chẩn đoán (chỉ trên máy này)
+    try {
+      fs.writeFileSync(path.join(LOG_DIR, "last-grades.html"), gHtml);
+      if (ctdtHtml) fs.writeFileSync(path.join(LOG_DIR, "last-ctdt.html"), ctdtHtml);
+    } catch (e) { /* bỏ qua */ }
+
+    return {
+      ok: true,
+      studentName: parsed.meta.studentName || "",
+      studentCode: parsed.meta.studentCode || "",
+      gradesHtml: gHtml,
+      curriculumHtml: ctdtHtml,
+      count: parsed.grades.length,
+      notYetCount: parsed.notYet.length,
+      summary: parsed.summary,
+      gradeSample: parsed.grades.slice(0, 3),
+    };
+  } finally {
+    if (loggedIn) {
+      try {
+        await Promise.race([
+          request(HUBT_ORIGIN + "/logout.aspx", { method: "GET", headers: { "User-Agent": "Mozilla/5.0 HUBT-GPA" } }, jar, trace, 0),
+          new Promise((r) => setTimeout(r, 3000)),
+        ]);
+      } catch (e) { /* bỏ qua lỗi khi đăng xuất */ }
+    }
   }
-
-  // Lưu HTML thô để chẩn đoán (chỉ trên máy này)
-  try {
-    fs.writeFileSync(path.join(LOG_DIR, "last-grades.html"), gHtml);
-    if (ctdtHtml) fs.writeFileSync(path.join(LOG_DIR, "last-ctdt.html"), ctdtHtml);
-  } catch (e) { /* bỏ qua */ }
-
-  return {
-    ok: true,
-    studentName: parsed.meta.studentName || "",
-    studentCode: parsed.meta.studentCode || "",
-    gradesHtml: gHtml,
-    curriculumHtml: ctdtHtml,
-    count: parsed.grades.length,
-    notYetCount: parsed.notYet.length,
-    summary: parsed.summary,
-    gradeSample: parsed.grades.slice(0, 3),
-  };
 }
 
 let parserModule = null;

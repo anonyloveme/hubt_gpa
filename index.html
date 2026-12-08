@@ -31,6 +31,7 @@
   <button class="tab active" data-tab="grades">Bảng điểm</button>
   <button class="tab" data-tab="graduation">Xét tốt nghiệp</button>
   <button class="tab" data-tab="forecast">Dự báo hạng</button>
+  <button class="tab" data-tab="plan">Kế hoạch học tập</button>
   <button class="tab" data-tab="improve">Cải thiện điểm</button>
   <button class="tab" data-tab="convert">Quy đổi điểm</button>
   <button class="tab" data-tab="settings">Cài đặt</button>
@@ -54,6 +55,7 @@
     <div class="ctaRow">
       <button class="btn primary" data-goto="graduation">Xét tốt nghiệp ngay</button>
       <button class="btn" data-goto="forecast">Dự báo hạng tốt nghiệp</button>
+      <button class="btn" data-goto="plan">Lập kế hoạch theo kỳ</button>
       <button class="btn" data-goto="improve">Học cải thiện điểm</button>
       <span class="hint">Xem môn còn thiếu, tín chỉ tự chọn cần học và mức điểm cần đạt ở các môn còn lại.</span>
     </div>
@@ -124,6 +126,11 @@
     <div id="forecastPane"></div>
   </section>
 
+  <!-- ================= KẾ HOẠCH HỌC TẬP ================= -->
+  <section class="pane" id="pane-plan">
+    <div id="planPane"></div>
+  </section>
+
   <!-- ================= CẢI THIỆN ĐIỂM ================= -->
   <section class="pane" id="pane-improve">
     <div id="improvePane"></div>
@@ -157,7 +164,7 @@
       <div class="formGrid">
         <label>Họ và tên<input type="text" id="setName" placeholder="Nguyễn Văn A" /></label>
         <label>Mã sinh viên<input type="text" id="setCode" placeholder="2823…" /></label>
-        <label class="wide">Ngành / Chương trình<input type="text" id="setProgram" /></label>
+        <label class="wide">Ngành / Chương trình<textarea id="setProgram" rows="2"></textarea></label>
       </div>
     </div>
 

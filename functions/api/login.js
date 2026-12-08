@@ -84,6 +84,11 @@ function jsonResponse(obj, status = 200) {
   });
 }
 
+function extractAlert(html) {
+  const m = /alert\(\s*(['"])([\s\S]*?)\1\s*\)/i.exec(String(html || ""));
+  return m && m[2] ? m[2].replace(/\\n/g, " ").replace(/\s+/g, " ").trim() : "";
+}
+
 export async function onRequestPost(context) {
   const t0 = Date.now();
   let body;
@@ -93,13 +98,21 @@ export async function onRequestPost(context) {
   if (!username || !password) return jsonResponse({ ok: false, error: "Thiếu mã sinh viên hoặc mật khẩu." }, 400);
 
   const trace = [];
-  try {
-    const c = jar();
+  const c = jar();
+  let loggedIn = false;
 
-    // 1) trang đăng nhập
-    const pageRes = await go(LOGIN_URL, { method: "GET" }, c, trace);
-    const loginHtml = await pageRes.text();
-    const form = readLoginForm(loginHtml);
+  try {
+    // 1) trang đăng nhập (thử trang chủ, fallback /Login.aspx)
+    let activeLoginUrl = LOGIN_URL;
+    let pageRes = await go(activeLoginUrl, { method: "GET" }, c, trace);
+    let loginHtml = await pageRes.text();
+    let form = readLoginForm(loginHtml);
+    if (!form) {
+      activeLoginUrl = ORIGIN + "/Login.aspx";
+      pageRes = await go(activeLoginUrl, { method: "GET" }, c, trace);
+      loginHtml = await pageRes.text();
+      form = readLoginForm(loginHtml);
+    }
     if (!form) return jsonResponse({ ok: false, error: "Không nhận diện được ô đăng nhập — hãy dùng cách nhập từ file HTML.", trace }, 401);
 
     // 2) POST đăng nhập
@@ -110,30 +123,41 @@ export async function onRequestPost(context) {
       else if (i.type === "submit" || i.type === "button" || i.type === "image") { if (i.name) parts.push([i.name, i.value || ""]); }
       else parts.push([i.name, i.value || ""]);
     }
-    const action = new URL(form.action || LOGIN_URL, LOGIN_URL).toString();
-    await go(action, {
+    const action = new URL(form.action || activeLoginUrl, activeLoginUrl).toString();
+    const postRes = await go(action, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: LOGIN_URL },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: activeLoginUrl },
       body: new URLSearchParams(parts).toString(),
     }, c, trace);
+    const postHtml = await postRes.text();
+    const postAlert = extractAlert(postHtml);
+    const stillOnLogin = /type\s*=\s*["']password["']/i.test(postHtml);
+
+    if (stillOnLogin && postAlert) {
+      return jsonResponse({ ok: false, error: postAlert, trace }, 401);
+    }
+    if (!stillOnLogin) loggedIn = true;
 
     // 3) trang điểm
     let gHtml = "";
+    const hasGradesMarker = (h) => h.indexOf("grdDiemDaTichLuy") >= 0 || h.indexOf("lblTBC_tich_luy4") >= 0;
     for (const p of GRADE_URLS) {
-      const r = await go(ORIGIN + p, { method: "GET" }, c, trace);
+      const r = await go(ORIGIN + p, { method: "GET", headers: { Referer: activeLoginUrl } }, c, trace);
       const html = await r.text();
-      if (trace) trace.push({ step: "grades", url: ORIGIN + p, status: r.status, hasTable: html.indexOf("grdDiemDaTichLuy") >= 0 });
-      if (html.indexOf("grdDiemDaTichLuy") >= 0) { gHtml = html; break; }
+      const found = hasGradesMarker(html);
+      if (trace) trace.push({ step: "grades", url: ORIGIN + p, status: r.status, hasTable: found });
+      if (found) { gHtml = html; loggedIn = true; break; }
       if (!gHtml) gHtml = html;
     }
 
-    if (!gHtml || gHtml.indexOf("grdDiemDaTichLuy") < 0) {
+    if (!gHtml || !hasGradesMarker(gHtml)) {
       const isLogin = /type\s*=\s*["']password["']/i.test(gHtml || "");
+      const alertMsg = extractAlert(gHtml) || postAlert;
       return jsonResponse({
         ok: false,
-        error: isLogin
+        error: alertMsg || (isLogin
           ? "Sai mã sinh viên hoặc mật khẩu, hoặc tài khoản đang bị khóa."
-          : "Đã đăng nhập nhưng chưa thấy bảng điểm. Tài khoản có thể chưa được mở quyền xem điểm.",
+          : "Đã đăng nhập nhưng chưa thấy bảng điểm. Tài khoản có thể có thông báo đánh giá giảng viên hoặc chưa được mở quyền xem điểm."),
         trace,
       }, 401);
     }
@@ -152,6 +176,15 @@ export async function onRequestPost(context) {
     });
   } catch (e) {
     return jsonResponse({ ok: false, error: "Lỗi kết nối tới cổng trường: " + (e && e.message ? e.message : e), trace }, 502);
+  } finally {
+    if (loggedIn) {
+      try {
+        await Promise.race([
+          go(ORIGIN + "/logout.aspx", { method: "GET" }, c, trace),
+          new Promise((r) => setTimeout(r, 2500)),
+        ]);
+      } catch (_) {}
+    }
   }
 }
 

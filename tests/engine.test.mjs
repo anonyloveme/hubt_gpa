@@ -276,3 +276,36 @@ t("audit: đạt hết bắt buộc nhưng còn 18 HP tự chọn thì chưa đ�
   assert.equal(b.eligible, false);                 // còn 11 TC phương án tốt nghiệp
   assert.equal(b.remainingGradCredits, 11);
 });
+
+t("audit: thiếu GDTC/GDQP-AN thì chưa đủ điều kiện tốt nghiệp dù đủ 277 TC", () => {
+  const withoutNoGpa = active
+    .filter((c) => !c.noGpa && (!c.isGraduationOption || c.code === "23139B998"))
+    .map((c) => ({ code: c.code, credits: c.credits, g10: 8.0 }));
+  const a1 = E.audit({ courses: active, grades: withoutNoGpa, settings: {} });
+  assert.equal(a1.noMissingNoGpa, false);
+  assert.equal(a1.eligible, false);
+
+  const withNoGpa = withoutNoGpa.concat(
+    active.filter((c) => c.noGpa).map((c) => ({ code: c.code, credits: c.credits, g10: 7.0 }))
+  );
+  const a2 = E.audit({ courses: active, grades: withNoGpa, settings: {} });
+  assert.equal(a2.noMissingNoGpa, true);
+  assert.equal(a2.eligible, true);
+});
+
+t("planSemesters: tự động chia đều môn còn lại vào N kỳ và tính GPA lũy kế", () => {
+  const a = E.audit({ courses: active, grades: grades.grades, settings: {} });
+  const plan = E.planSemesters({
+    auditResult: a,
+    assignments: {},
+    numTerms: 4,
+    targetG10: 7.3,
+    autoFill: true,
+  });
+  assert.equal(plan.terms.length, 4);
+  assert.equal(plan.unassigned.length, 0);
+  // Nhóm tốt nghiệp (23139B998) phải được xếp vào kỳ cuối (kỳ 4)
+  assert.equal(plan.assignments["23139B998"], 4);
+  assert.ok(plan.terms[3].gpaAfter > a.sum.gpa4Cum);
+});
+

@@ -13,6 +13,8 @@ chương trình đào tạo của **Khóa 28 – Khoa Răng Hàm Mặt** lấy t
   điều kiện TBC ≥ 2,00, tổng 247 TC.
 - **Học cải thiện**: lọc đúng học phần được quyền cải thiện (C 5,5–6,2 · D 4,0–5,4), mô phỏng nâng điểm
   và tính TBC/hạng sau cải thiện, gợi ý tổ hợp môn tối thiểu để lên hạng; nhắc quy định hoãn xét tốt nghiệp 7 ngày.
+- **Kế hoạch học tập**: chia các học phần còn lại vào N kỳ dự kiến (mặc định 4), mục tiêu điểm hệ 10,
+  ưu tiên môn nợ F vào kỳ đầu, thực tập/tốt nghiệp xếp cuối, kèm TC và TBC dự kiến từng kỳ.
 - **Dự báo hạng**: cần trung bình bao nhiêu ở các môn còn lại để đạt Trung bình / Khá / Giỏi / Xuất sắc,
   và báo **“Không khả thi”** khi mức cần vượt 4,00.
 - Tự động **hạ hạng tốt nghiệp** khi thi lại quá 5% tín chỉ hoặc bị kỷ luật từ cảnh cáo.

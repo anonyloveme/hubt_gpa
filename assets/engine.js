@@ -403,9 +403,16 @@
     });
     /* Nếu tín chỉ tự chọn đã chọn nhiều hơn mức tối thiểu, R không đổi (điểm vẫn tính) */
 
-    /* Hạ hạng tốt nghiệp */
+    /* Hạ hạng tốt nghiệp (tính cả HP đang F và HP từng có lần thi F trước đó) */
+    let autoRetakeCredits = 0;
+    sum.attempts.forEach((rec, code) => {
+      const c = byCode.get(code);
+      if (!c) return;
+      const hadF = rec.all.some((att) => String(att.letter || "").toUpperCase() === "F");
+      if (hadF) autoRetakeCredits += c.credits;
+    });
     const retakeCredits = settings.retakeCredits === null || settings.retakeCredits === undefined
-      ? failed.reduce((s, r) => s + r.course.credits, 0)
+      ? autoRetakeCredits
       : Number(settings.retakeCredits) || 0;
     const retakeLimit = totalCredits * settings.retakeRatioLimit;
     const demoteByRetake = retakeCredits > retakeLimit + 1e-9;
@@ -414,9 +421,10 @@
 
     const qualifiesGpa = sum.gpa4Cum + 1e-9 >= 2.0;
     const noMissingRequired = missingRequired.length === 0 && failed.length === 0;
+    const noMissingNoGpa = missingNoGpa.length === 0;
     const enoughElective = electiveMode === "all" ? electiveMissing.length === 0 : electiveEarned >= electiveRequired;
     const enoughTotal = earnedCredits + gradEarned >= totalCredits;
-    const eligible = qualifiesGpa && noMissingRequired && enoughElective && enoughTotal;
+    const eligible = qualifiesGpa && noMissingRequired && noMissingNoGpa && enoughElective && enoughTotal;
 
     let awardedClass = currentClass;
     if (demote && (currentClass.key === "XS" || currentClass.key === "G")) {
@@ -444,6 +452,7 @@
       requiredPassedCredits,
       missingRequired,
       missingNoGpa,
+      noMissingNoGpa,
       failed,
       electivePool,
       electivePoolTotal,
@@ -484,9 +493,136 @@
     };
   }
 
+  /* ---------- Lập kế hoạch học tập theo kỳ dự kiến ---------- */
+  /**
+   * Chia các học phần còn phải học vào N kỳ dự kiến và tính TBC tích lũy lũy kế.
+   * input: { auditResult, assignments: {code: termNum}, numTerms, targetG10, autoFill }
+   */
+  function planSemesters(input) {
+    const a = input.auditResult;
+    const numTerms = Math.max(1, Math.min(10, Number(input.numTerms) || 4));
+    const targetG10 = clamp(Number(input.targetG10 !== undefined ? input.targetG10 : 7.0), 0, 10);
+    const targetBand = bandOf10(targetG10) || BANDS[2];
+    const targetG4 = targetBand.g4;
+    const assignments = Object.assign({}, input.assignments || {});
+    const isGradCode = (c) => !!c.isGraduationOption;
+    const gradOpt = a.gradOption || GRAD_OPTIONS["tt-tn"];
+
+    // Gom danh sách học phần còn phải hoàn thành (không trùng lặp)
+    const todoMap = new Map();
+    const addTodo = (course, kind, priority, status) => {
+      if (!course || todoMap.has(course.code)) return;
+      todoMap.set(course.code, { course, kind, priority, status });
+    };
+
+    a.failed.forEach((r) => addTodo(r.course, "Nợ điểm F", 1, r.status));
+    a.missingNoGpa.forEach((r) => addTodo(r.course, "ĐKTN (GDTC/QP)", 2, r.status));
+    a.missingRequired.forEach((r) => {
+      const p = r.course.term > 0 ? 10 + r.course.term : 30;
+      addTodo(r.course, "Bắt buộc", p, r.status);
+    });
+
+    if (a.electiveMode === "all") {
+      a.electiveMissing.forEach((r) => addTodo(r.course, "Tự chọn", 40, r.status));
+    } else if (a.remainingElectiveCredits > 0) {
+      const picked = new Set(a.settings.pickedElectives || []);
+      let acc = 0;
+      a.electiveMissing.forEach((r) => {
+        if (picked.has(r.course.code)) {
+          addTodo(r.course, "Tự chọn", 40, r.status);
+          acc += r.course.credits;
+        }
+      });
+      a.electiveMissing.forEach((r) => {
+        if (acc < a.remainingElectiveCredits && !todoMap.has(r.course.code)) {
+          addTodo(r.course, "Tự chọn", 41, r.status);
+          acc += r.course.credits;
+        }
+      });
+    }
+
+    // Nhóm tốt nghiệp theo phương án đã chọn
+    a.rows.forEach((r) => {
+      if (isGradCode(r.course) && gradOpt.codes.indexOf(r.course.code) >= 0 && r.status !== "passed") {
+        addTodo(r.course, "Tốt nghiệp", 99, r.status);
+      }
+    });
+
+    const items = Array.from(todoMap.values()).sort((x, y) =>
+      (x.priority - y.priority) || (y.course.credits - x.course.credits) || x.course.name.localeCompare(y.course.name, "vi")
+    );
+
+    if (input.autoFill) {
+      // Xếp nhóm Tốt nghiệp ở kỳ cuối; các môn còn lại chia đều tín chỉ vào các kỳ 1..numTerms (hoặc 1..numTerms-1 nếu có >1 kỳ)
+      const regularItems = items.filter((it) => it.kind !== "Tốt nghiệp");
+      const gradItems = items.filter((it) => it.kind === "Tốt nghiệp");
+      const regularBuckets = numTerms > 1 && gradItems.length ? numTerms - 1 : numTerms;
+      const bucketLoad = Array(regularBuckets).fill(0);
+
+      // Duyệt theo thứ tự ưu tiên: môn F & môn kỳ thấp vào các kỳ đầu, cân bằng tải tín chỉ
+      const totalRegTc = regularItems.reduce((s, it) => s + it.course.credits, 0);
+      const targetPerTerm = regularBuckets > 0 ? totalRegTc / regularBuckets : totalRegTc;
+
+      let curBucket = 0;
+      regularItems.forEach((it) => {
+        if (curBucket < regularBuckets - 1 && bucketLoad[curBucket] >= targetPerTerm && bucketLoad[curBucket] > 0) {
+          curBucket++;
+        }
+        assignments[it.course.code] = curBucket + 1;
+        bucketLoad[curBucket] += it.course.credits;
+      });
+      gradItems.forEach((it) => {
+        assignments[it.course.code] = numTerms;
+      });
+    }
+
+    // Tổng hợp từng kỳ + tính GPA lũy kế
+    const terms = [];
+    let cumPts4 = a.sum.points4Cum;
+    let cumCred4 = a.sum.credits4Cum;
+    let cumTotalCred = a.earnedCredits + a.gradEarned;
+
+    for (let t = 1; t <= numTerms; t++) {
+      const termItems = items.filter((it) => Number(assignments[it.course.code]) === t);
+      const termTcAll = termItems.reduce((s, it) => s + it.course.credits, 0);
+      const termTcGpa = termItems.reduce((s, it) => s + (it.course.noGpa ? 0 : it.course.credits), 0);
+      const termTcEarned = termItems.reduce((s, it) => s + (it.course.noGpa ? 0 : it.course.credits), 0);
+      cumPts4 += termTcGpa * targetG4;
+      cumCred4 += termTcGpa;
+      cumTotalCred += termTcEarned;
+      const gpaAfter = cumCred4 > 0 ? round2(cumPts4 / cumCred4) : 0;
+      terms.push({
+        term: t,
+        items: termItems,
+        count: termItems.length,
+        creditsAll: termTcAll,
+        creditsGpa: termTcGpa,
+        gpaAfter,
+        classAfter: classify(gpaAfter),
+        cumTotalCred,
+      });
+    }
+
+    const unassigned = items.filter((it) => {
+      const t = Number(assignments[it.course.code]);
+      return !t || t < 1 || t > numTerms;
+    });
+
+    return {
+      numTerms,
+      targetG10,
+      targetG4,
+      targetLetter: targetBand.letter,
+      items,
+      terms,
+      unassigned,
+      assignments,
+    };
+  }
+
   return {
     BANDS, CLASSES, PASS_LETTERS, DEFAULTS, GRAD_OPTIONS, IMPROVE,
-    canImprove, improveEligibleScore, planImprove,
+    canImprove, improveEligibleScore, planImprove, planSemesters,
     round1, round2, clamp,
     bandOf10, letterFrom10, bandOfLetter, g4FromLetter, g4From10, isPassLetter,
     letterForG4, bandNameForG4, g4To10Approx,

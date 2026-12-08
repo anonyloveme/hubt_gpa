@@ -20,9 +20,10 @@
     return {
       meta: { studentName: "", studentCode: "", programTitle: DATA.meta && DATA.meta.programTitle || "" },
       scores: {},                 // mã HP -> điểm hệ 10 (điểm cao nhất)
+      planTerms: {},              // mã HP -> số thứ tự kỳ dự kiến (1..N)
       settings: Object.assign({}, E.DEFAULTS, { pickedElectives: [] }),
       school: null,               // các chỉ số đọc được từ trang điểm của trường
-      ui: { tab: "grades", filter: "all", search: "" },
+      ui: { tab: "grades", filter: "all", search: "", planNumTerms: 4, planTargetG10: 7 },
     };
   }
   let state = loadState();
@@ -36,6 +37,7 @@
       return {
         meta: Object.assign(base.meta, s.meta || {}),
         scores: s.scores || {},
+        planTerms: s.planTerms || {},
         settings: Object.assign(base.settings, s.settings || {}),
         school: s.school || null,
         ui: Object.assign(base.ui, s.ui || {}),
@@ -321,11 +323,11 @@
         : t.feasible ? '<span class="pill warn">Cần nỗ lực</span>'
         : '<span class="pill bad">Không khả thi</span>';
       return "<tr class=\"" + (t.feasible ? "feasible" : "infeasible") + "\">" +
-        "<td><b>" + esc(t.name) + "</b></td>" +
-        '<td class="num">' + fmt(t.minGpa4, 2) + "</td>" +
+        "<td><b>" + esc(t.name) + '</b><div class="grp">≥ ' + fmt(t.minGpa4, 2) + "</div></td>" +
+        '<td class="num col-m-hide">' + fmt(t.minGpa4, 2) + "</td>" +
         '<td class="num">' + (t.guaranteed ? "đã đạt" : t.neededGpa4 === null ? "—" : (t.feasible ? fmt(t.neededGpa4, 2) : "&gt; 4,00")) + "</td>" +
-        '<td class="num">' + (t.guaranteed ? "—" : t.neededGpa10 === null ? "—" : (t.feasible ? "≈ " + fmt(t.neededGpa10, 1) : "không thể")) + "</td>" +
-        "<td>" + (t.guaranteed ? "—" : (t.neededLetter && t.feasible ? "tối thiểu loại " + esc(t.neededLetter) : "—")) + "</td>" +
+        '<td class="num col-m-hide">' + (t.guaranteed ? "—" : t.neededGpa10 === null ? "—" : (t.feasible ? "≈ " + fmt(t.neededGpa10, 1) : "không thể")) + "</td>" +
+        "<td>" + (t.guaranteed ? "—" : (t.neededLetter && t.feasible ? "≥ " + esc(t.neededLetter) : "—")) + "</td>" +
         "<td>" + stateTxt + "</td></tr>";
     }).join("");
 
@@ -432,8 +434,8 @@
             '</b> học phần điểm C/D đủ điều kiện <b>học cải thiện</b> để nâng TBC tích lũy — mô phỏng ở tab <b>Cải thiện điểm</b>.' +
             (a.failed.length ? " Học phần điểm F thì bắt buộc học lại." : "") + "</div>"
           : "") +
-        '<div class="tableWrap" style="border:0"><table class="targets" style="margin-top:12px"><thead><tr><th>Hạng</th><th class="num">Ngưỡng TBC hệ 4</th>' +
-        '<th class="num">Cần đạt (hệ 4)</th><th class="num">Tương đương hệ 10</th><th>Điểm chữ tối thiểu</th><th>Khả năng</th></tr></thead>' +
+        '<div class="tableWrap" style="border:0"><table class="targets" style="margin-top:12px"><thead><tr><th>Hạng</th><th class="num col-m-hide">Ngưỡng TBC hệ 4</th>' +
+        '<th class="num">Cần đạt (hệ 4)</th><th class="num col-m-hide">Tương đương hệ 10</th><th>Chữ tối thiểu</th><th>Khả năng</th></tr></thead>' +
         "<tbody>" + targetRows + "</tbody></table></div>" +
         '<div class="note" style="margin-top:12px">Nếu tất cả ' + a.forecast.remainingCredits +
         " TC còn lại đều đạt 4,0 (điểm A) thì TBC cuối khóa tối đa là <b>" + fmt(a.forecast.maxGpa, 2) +
@@ -463,8 +465,8 @@
       return "<tr class=\"" + (t.feasible ? "feasible" : "infeasible") + "\">" +
         "<td><b>" + esc(t.name) + "</b><div class=\"grp\">TBC tích lũy ≥ " + fmt(t.minGpa4, 2) + "</div></td>" +
         '<td class="num">' + need4 + "</td>" +
-        '<td class="num">' + (t.guaranteed || !t.feasible ? "" : "≈ " + fmt(t.neededGpa10, 1)) + "</td>" +
-        "<td>" + (t.guaranteed || !t.feasible ? "" : "loại " + esc(t.neededLetter)) + "</td>" +
+        '<td class="num col-m-hide">' + (t.guaranteed || !t.feasible ? "" : "≈ " + fmt(t.neededGpa10, 1)) + "</td>" +
+        "<td>" + (t.guaranteed || !t.feasible ? "" : "≥ " + esc(t.neededLetter)) + "</td>" +
         "<td>" + tag + "</td></tr>";
     }).join("");
 
@@ -486,8 +488,8 @@
 
       '<div class="panel"><div class="panelHead"><h2>Mốc cần đạt để có từng hạng</h2>' +
         '<span class="hint">Điểm trung bình cần có ở ' + fc.remainingCredits + " TC còn lại</span></div>" +
-        '<div class="tableWrap" style="border:0"><table class="targets"><thead><tr><th>Hạng muốn đạt</th><th class="num">Điểm TB cần (hệ 4)</th>' +
-        '<th class="num">Quy ra hệ 10</th><th>Điểm chữ tối thiểu</th><th>Khả năng</th></tr></thead><tbody>' +
+        '<div class="tableWrap" style="border:0"><table class="targets"><thead><tr><th>Hạng muốn đạt</th><th class="num">Điểm TB cần</th>' +
+        '<th class="num col-m-hide">Quy ra hệ 10</th><th>Chữ tối thiểu</th><th>Khả năng</th></tr></thead><tbody>' +
         targetRows + "</tbody></table></div>" +
         '<div class="note" style="margin-top:12px">' +
         (fc.targets[0].feasible
@@ -509,6 +511,100 @@
     $("#forecastPane").innerHTML = html;
   }
 
+  /* ---------------- Tab kế hoạch học tập theo kỳ dự kiến ---------------- */
+  function renderPlan(a) {
+    const pane = $("#planPane");
+    if (!pane) return;
+    const numTerms = Math.max(1, Math.min(10, Number(state.ui.planNumTerms) || 4));
+    const targetG10 = isFinite(Number(state.ui.planTargetG10)) ? Number(state.ui.planTargetG10) : 7;
+
+    const p = E.planSemesters({
+      auditResult: a,
+      assignments: state.planTerms || {},
+      numTerms,
+      targetG10,
+      autoFill: false,
+    });
+
+    const termCards = p.terms.map((t) => {
+      const kindMap = {};
+      t.items.forEach((it) => { kindMap[it.kind] = (kindMap[it.kind] || 0) + 1; });
+      const kindSummary = Object.keys(kindMap).map((k) => k + ": " + kindMap[k]).join(" · ") || "Chưa gán môn";
+      return '<div class="card">' +
+        '<div class="k">Kỳ dự kiến ' + t.term + '</div>' +
+        '<div class="v">' + t.creditsAll + ' TC <span class="small muted">(' + t.count + ' môn)</span></div>' +
+        '<div class="d">TBC sau kỳ: <b>' + fmt(t.gpaAfter, 2) + '</b> (' + esc(t.classAfter.name) + ')</div>' +
+        '<div class="d muted">' + esc(kindSummary) + "</div>" +
+        "</div>";
+    }).join("");
+
+    const optsHtml = (cur) => {
+      let s = '<option value="">— Chưa xếp kỳ —</option>';
+      for (let i = 1; i <= numTerms; i++) {
+        s += '<option value="' + i + '"' + (Number(cur) === i ? " selected" : "") + ">Kỳ dự kiến " + i + "</option>";
+      }
+      return s;
+    };
+
+    const itemRows = p.items.map((it) => {
+      const c = it.course;
+      const curTerm = (state.planTerms || {})[c.code] || "";
+      const kindPill = it.kind === "Nợ điểm F" ? '<span class="pill bad">' + esc(it.kind) + "</span>"
+        : it.kind === "Tốt nghiệp" ? '<span class="pill info">' + esc(it.kind) + "</span>"
+        : it.kind === "Tự chọn" ? '<span class="pill warn">' + esc(it.kind) + "</span>"
+        : '<span class="pill grey">' + esc(it.kind) + "</span>";
+      return "<tr>" +
+        '<td class="term">' + (c.term === 0 ? "Kỳ 0" : "Kỳ " + c.term) + "</td>" +
+        '<td class="code">' + esc(c.code) + "</td>" +
+        "<td>" + esc(c.name) + (c.noGpa ? ' <span class="tag">Không tính TBC</span>' : "") + "</td>" +
+        "<td>" + kindPill + "</td>" +
+        '<td class="num">' + c.credits + "</td>" +
+        '<td><select data-plan-term="' + esc(c.code) + '">' + optsHtml(curTerm) + "</select></td>" +
+        "</tr>";
+    }).join("");
+
+    const cardHtml = p.items.map((it) => {
+      const c = it.course;
+      const curTerm = (state.planTerms || {})[c.code] || "";
+      const kindPill = it.kind === "Nợ điểm F" ? '<span class="pill bad">' + esc(it.kind) + "</span>"
+        : it.kind === "Tốt nghiệp" ? '<span class="pill info">' + esc(it.kind) + "</span>"
+        : it.kind === "Tự chọn" ? '<span class="pill warn">' + esc(it.kind) + "</span>"
+        : '<span class="pill grey">' + esc(it.kind) + "</span>";
+      return '<div class="mCard">' +
+        '<div class="mCardHead"><div class="mCardTitle">' + esc(c.name) + "</div>" + kindPill + "</div>" +
+        '<div class="mCardMeta"><span class="code">' + esc(c.code) + "</span> · " +
+          (c.term === 0 ? "Kỳ 0" : "Kỳ " + c.term) + " · <b>" + c.credits + " TC</b>" +
+          (c.noGpa ? ' <span class="tag">Không tính TBC</span>' : "") + "</div>" +
+        '<div class="mCardCtrl"><select data-plan-term="' + esc(c.code) + '">' + optsHtml(curTerm) + "</select></div>" +
+        "</div>";
+    }).join("");
+
+    const html =
+      '<div class="panel"><div class="panelHead"><h2>Kế hoạch học tập theo kỳ dự kiến</h2>' +
+        '<span class="hint">' + p.items.length + " học phần còn lại · Tổng " +
+        p.items.reduce((s, it) => s + it.course.credits, 0) + " TC</span></div>" +
+        '<div class="importRow" style="margin-bottom:12px">' +
+        '<label style="font-size:13px">Số kỳ dự kiến còn lại <input type="number" id="planNumTerms" min="1" max="10" step="1" style="width:74px" value="' + numTerms + '" /></label>' +
+        '<label style="font-size:13px">Điểm mục tiêu (hệ 10) <input type="number" id="planTargetG10" min="0" max="10" step="0.1" style="width:82px" value="' + targetG10 + '" /></label>' +
+        '<button class="btn primary sm" id="btnPlanAuto">Tự động chia đều theo kỳ</button>' +
+        '<button class="btn sm" id="btnPlanClear">Xóa phân kỳ</button>' +
+        '<span class="hint">Ưu tiên môn nợ F &amp; môn kỳ thấp vào các kỳ đầu; Thực tập / Tốt nghiệp xếp vào kỳ cuối (' + p.targetLetter + " = " + fmt(p.targetG4, 1) + ").</span>" +
+        "</div>" +
+        '<div class="cards" style="margin-bottom:0">' + termCards + "</div>" +
+        "</div>" +
+
+      '<div class="panel"><div class="panelHead"><h2>Phân bổ chi tiết từng học phần còn lại</h2>' +
+        '<span class="hint">Chưa xếp kỳ: ' + p.unassigned.length + " học phần</span></div>" +
+        (p.items.length
+          ? '<div class="mobileCards">' + cardHtml + "</div>" +
+            '<div class="tableWrap desktopTableWrap" style="max-height:520px"><table class="grid"><thead><tr>' +
+            '<th>Kỳ CTĐT</th><th>Mã HP</th><th>Tên học phần</th><th>Nhóm</th><th class="num">TC</th><th>Kỳ dự kiến</th>' +
+            "</tr></thead><tbody>" + itemRows + "</tbody></table></div>"
+          : '<div class="note ok">Bạn đã hoàn thành toàn bộ học phần — không còn môn nào cần xếp kỳ!</div>') +
+        "</div>";
+
+    pane.innerHTML = html;
+  }
 
   /* ---------------- Tab học cải thiện ---------------- */
   function renderImprove(a) {
@@ -586,6 +682,25 @@
       }
     }
 
+    const improveCardsHtml = eligible.map((r) => {
+      const c = r.course;
+      const pickVal = picks[c.code];
+      const checked = pickVal !== undefined && pickVal !== null && pickVal !== "";
+      const planRow = plan.rows.find((x) => x.course.code === c.code);
+      return '<div class="mCard ' + (checked ? "done" : "") + '">' +
+        '<div class="mCardHead">' +
+          '<input type="checkbox" data-imp="' + esc(c.code) + '" ' + (checked ? "checked" : "") + " />" +
+          '<div class="mCardTitle">' + esc(c.name) + "</div>" +
+          '<span class="pill ' + (r.letter === "C+" ? "warn" : "info") + '">' + esc(r.letter) + " (" + fmt(r.g10, 1) + ")</span>" +
+        "</div>" +
+        '<div class="mCardMeta"><span class="code">' + esc(c.code) + "</span> · <b>" + c.credits + " TC</b> · Hệ 4: " + fmt(r.g4, 1) +
+          (planRow && planRow.deltaPoints > 0 ? ' · <b style="color:var(--ok)">+' + fmt(planRow.deltaPoints, 1) + " đ</b>" : "") + "</div>" +
+        '<div class="mCardCtrl"><span class="small muted">Điểm dự kiến:</span>' +
+          '<input class="score" type="number" min="0" max="10" step="0.1" inputmode="decimal" data-impscore="' + esc(c.code) +
+          '" value="' + (checked ? Number(pickVal) : "") + '" placeholder="' + target + '" /></div>' +
+        "</div>";
+    }).join("");
+
     const html =
       '<div class="panel"><div class="panelHead"><h2>Điều kiện học cải thiện</h2>' +
         '<span class="hint">Sổ tay sinh viên HUBT</span></div>' +
@@ -616,7 +731,8 @@
         '<span class="hint" style="flex-basis:100%">' + eligible.length + " học phần đủ điều kiện cải thiện · " +
         eligibleCredits + " TC</span></div>" +
         (eligible.length
-          ? '<div class="tableWrap" ><table class="grid"><thead><tr>' +
+          ? '<div class="mobileCards">' + improveCardsHtml + "</div>" +
+            '<div class="tableWrap desktopTableWrap"><table class="grid"><thead><tr>' +
             '<th style="width:34px"><input type="checkbox" id="impAllBox" ' + (allChecked ? "checked" : "") +
             ' title="Chọn/bỏ chọn tất cả" /></th>' +
             "<th>Mã HP</th><th>Học phần</th><th class='num'>TC</th><th class='num'>Điểm hiện tại</th>" +
@@ -916,6 +1032,7 @@
     renderTable(a);
     renderGrad(a);
     renderForecast(a);
+    renderPlan(a);
     renderImprove(a);
     renderConvert();
     renderSettings();
@@ -1032,9 +1149,10 @@
     box.querySelector("#lgCancel").onclick = close;
     box.addEventListener("click", (e) => { if (e.target === box) close(); });
     const status = box.querySelector("#lgStatus");
-    box.querySelector("#lgOk").onclick = async () => {
+    const doSubmit = async () => {
       const user = box.querySelector("#lgUser").value.trim();
-      const pass = box.querySelector("#lgPass").value;
+      const passEl = box.querySelector("#lgPass");
+      const pass = passEl.value;
       if (!user || !pass) { status.textContent = "Nhập đủ mã sinh viên và mật khẩu."; return; }
       const btn = box.querySelector("#lgOk");
       btn.disabled = true;
@@ -1045,6 +1163,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: user, password: pass }),
         });
+        passEl.value = "";
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.error || ("Máy chủ trả về lỗi " + r.status));
         if (j.studentName || j.studentCode) {
@@ -1060,6 +1179,7 @@
         status.textContent = "Thành công.";
         setTimeout(close, 700);
       } catch (e) {
+        passEl.value = "";
         const hint = /fetch|network|Failed|JSON/i.test(String(e.message))
           ? " Kiểm tra máy chủ trung gian đã chạy chưa (node server.mjs)."
           : "";
@@ -1067,6 +1187,13 @@
         btn.disabled = false;
       }
     };
+    box.querySelector("#lgOk").onclick = doSubmit;
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.target.id === "lgUser" || e.target.id === "lgPass")) {
+        e.preventDefault();
+        doSubmit();
+      }
+    });
     box.querySelector("#lgUser").focus();
   }
 
@@ -1265,6 +1392,55 @@
       }
     });
 
+    if ($("#planPane")) {
+      $("#planPane").addEventListener("change", (e) => {
+        const sel = e.target.closest("select[data-plan-term]");
+        if (sel) {
+          const code = sel.dataset.planTerm;
+          const v = sel.value;
+          state.planTerms = state.planTerms || {};
+          if (!v) delete state.planTerms[code];
+          else state.planTerms[code] = Number(v);
+          save();
+          renderPlan(runAudit());
+          return;
+        }
+        if (e.target.id === "planNumTerms") {
+          state.ui.planNumTerms = Math.max(1, Math.min(10, Number(e.target.value) || 4));
+          save();
+          renderPlan(runAudit());
+        } else if (e.target.id === "planTargetG10") {
+          state.ui.planTargetG10 = Math.max(0, Math.min(10, Number(e.target.value) || 0));
+          save();
+          renderPlan(runAudit());
+        }
+      });
+
+      $("#planPane").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.id === "btnPlanAuto") {
+          const numTerms = Math.max(1, Math.min(10, Number(state.ui.planNumTerms) || 4));
+          const targetG10 = isFinite(Number(state.ui.planTargetG10)) ? Number(state.ui.planTargetG10) : 7;
+          const p = E.planSemesters({
+            auditResult: runAudit(),
+            assignments: {},
+            numTerms,
+            targetG10,
+            autoFill: true,
+          });
+          state.planTerms = p.assignments;
+          save();
+          renderPlan(runAudit());
+          toast("Đã tự động chia " + p.items.length + " học phần vào " + numTerms + " kỳ dự kiến.", "ok");
+        } else if (b.id === "btnPlanClear") {
+          state.planTerms = {};
+          save();
+          renderPlan(runAudit());
+        }
+      });
+    }
+
     $("#cv10").addEventListener("input", renderConvert);
 
     const bindSet = (sel, key, isNum) => {
@@ -1363,9 +1539,9 @@
       d.textContent = "cw=" + cw + " sw=" + document.documentElement.scrollWidth + " | " + bad.join(" ; ");
       document.body.appendChild(d);
     }
-    const v = document.getElementById("footVersion");
-    if (v) v.textContent = "Quy chế: Sổ tay SV HUBT · CTĐT K28 RHM · 247 TC";
     renderAll();
+    const v = document.getElementById("footVersion");
+    if (v) v.textContent = "Quy chế: Sổ tay SV HUBT · CTĐT K28 RHM · " + runAudit().totalCredits + " TC";
   }
 
   window.HUBTReport = { build: () => buildReportHtml(runAudit()), open: openReport };

@@ -284,6 +284,32 @@ Lỗi đã sửa trong đợt này:
 - Ẩn bớt cột trên mobile: `.col-group`, `.col-g4`, `.col-note` (Khối, Hệ 4, Ghi chú).
 - Tab bar xuống dòng (không cuộn ngang), CTA full-width, `env(safe-area-inset-*)`, `-webkit-text-size-adjust`.
 
+## 8h. Tab "Kế hoạch học tập" (cập nhật từ bản zip của người dùng)
+
+- Engine thêm `planSemesters({auditResult, assignments, numTerms, targetG10, prioritizeFailed})`:
+  chia các HP còn lại vào N kỳ, ưu tiên môn nợ F & môn kỳ thấp trước, TT/KL tốt nghiệp xếp cuối;
+  trả về từng kỳ (danh sách HP, TC, TBC hệ 10 dự kiến) + `unscheduled`.
+- `state.planTerms` lưu phân kỳ theo mã HP (`{}` = chưa can thiệp, tự chia đều),
+  `state.ui.planNumTerms` (1..10, mặc định 4) và `state.ui.planTargetG10` (mặc định 7).
+- UI tab `plan`: ô "Số kỳ dự kiến", "Điểm mục tiêu", nút *Tự động chia đều* / *Xóa phân kỳ*,
+  chọn kỳ cho từng HP, cảnh báo nếu kế hoạch không đạt mục tiêu.
+- CSS thêm lớp `col-m-hide` để ẩn cột phụ trên mobile ở bảng dự báo; `#setProgram` đổi sang `textarea`.
+- `functions/api/login.js`: thêm `extractAlert()` (đọc thông báo lỗi trong `alert(...)` của trang trường),
+  thử trang chủ rồi fallback `/Login.aspx`, cờ `loggedIn` chống dò sai hướng.
+- Test: 21 test (thêm 2 test cho `planSemesters`), đều pass khi có fixtures.
+
+## 8g. Đóng gói & GitHub
+
+- Repo: `https://github.com/anonyloveme/hubt_gpa` (public, nhánh `main`, commit đầu `5434ca6`), 23 file.
+  Không chứa dữ liệu cá nhân: `Diem.html`, trang CTĐT gốc, `logs/`, `*.zip` đều bị `.gitignore`;
+  `meta` trong `data/curriculum.json` + `assets/data.js` đã bỏ họ tên/MSV (build-data.py cắt khi xuất bản).
+- Test trên repo công khai: thiếu fixtures → tự skip (3 pass / 16 skip), có fixtures → 19/19 pass.
+- 2 gói zip (đều 31–33 file):
+  `HUBT-GPA-K28-RHM.zip` (158 KB, **có** 2 file HTML gốc — dùng cá nhân, test đủ 19),
+  `HUBT-GPA-K28-RHM-public.zip` (125 KB, **không** dữ liệu cá nhân — để chia sẻ/Release).
+- Khi push dùng token trong URL một lần, `.git/config` giữ URL sạch (không có token). Token đã gửi trong chat
+  phải được thu hồi.
+
 ## 9. Bảo mật / riêng tư
 
 - Không lưu mật khẩu; không log username/password (log chỉ ghi mã SV + số học phần khi thành công).
