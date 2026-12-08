@@ -607,7 +607,9 @@
     const planNote =
       '<div class="note" style="margin-bottom:0">CTĐT của trường không ghi học phần tiên quyết, nên app chỉ kiểm tra ' +
       "thứ tự theo nhóm môn đánh số (… 1, 2, 3) và theo kỳ trong CTĐT; ngưỡng tải mỗi kỳ là " + p.termMaxCredits +
-      " TC. Bạn nên đối chiếu lại với thời khoá biểu / cố vấn học tập.</div>";
+      " TC. Bạn nên đối chiếu lại với thời khoá biểu / cố vấn học tập.<br>" +
+      "TBC sau mỗi kỳ là <b>một kịch bản</b>: giả định mọi học phần còn lại đều đạt đúng điểm mục tiêu (" +
+      fmt(p.targetG10, 1) + " hệ 10), nên chỉ là mốc tham chiếu — xem khoảng cao/thấp ở tab <b>Dự báo hạng</b>.</div>";
 
     const html =
       '<div class="panel"><div class="panelHead"><h2>Kế hoạch học tập theo kỳ dự kiến</h2>' +
